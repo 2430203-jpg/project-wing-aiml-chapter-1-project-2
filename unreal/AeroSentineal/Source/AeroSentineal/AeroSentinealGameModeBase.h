@@ -13,5 +13,7 @@ UCLASS()
 class AEROSENTINEAL_API AAeroSentinealGameModeBase : public AGameModeBase
 {
 	GENERATED_BODY()
-	
+
+public:
+	AAeroSentinealGameModeBase();
 };

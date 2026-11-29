@@ -3,27 +3,27 @@
 	"drone_id": "DRN-001",
 	"sensor": "Thermal",
 	"sample_index": 7,
-	"sim_seconds": 40.067778863012791,
-	"utc_iso": "2026-06-01T06:00:40.067Z",
+	"sim_seconds": 40.016821090131998,
+	"utc_iso": "2026-06-01T06:00:40.016Z",
 	"pose":
 	{
 		"engine_location_cm":
 		{
-			"x": 38026,
+			"x": 48700.192648994052,
 			"y": 130000,
-			"z": 13717.540874157499
+			"z": 18338.34607396592
 		},
 		"engine_rotation_deg":
 		{
-			"pitch": -14.999999999999996,
-			"yaw": 0,
-			"roll": -0
+			"pitch": -14.999999999999989,
+			"yaw": 2.3858162447689868e-32,
+			"roll": 6.3416106434640818e-49
 		},
 		"wgs84":
 		{
-			"latitude": 46.469458528039546,
-			"longitude": 6.9145040874123751,
-			"altitude_m": 517.17540874157498
+			"latitude": 46.46941097315333,
+			"longitude": 6.9158911614418068,
+			"altitude_m": 563.3834607396592
 		}
 	},
 	"region":
@@ -34,9 +34,9 @@
 	},
 	"vehicle":
 	{
-		"state": "Ascending",
-		"battery_fraction": 0.98539334535598755,
-		"battery_wh": 97.553939819335938
+		"state": "Patrolling",
+		"battery_fraction": 0.97241681814193726,
+		"battery_wh": 96.269264221191406
 	},
 	"ground_truth":
 	{
@@ -52,9 +52,9 @@
 	},
 	"thermal":
 	{
-		"ambient_air_c_ground_truth": 13,
+		"ambient_air_c_ground_truth": 22,
 		"dropout": false,
-		"ambient_air_c_measured": 14.012712478637695,
+		"ambient_air_c_measured": 22.903976440429688,
 		"sensor_bias_c": 0.25,
 		"sensor_sigma_c": 0.80000001192092896,
 		"dropout_probability": 0.019999999552965164,

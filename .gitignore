@@ -6,14 +6,38 @@ runs/
 *.pt
 data/
 node_modules/
+dashboard/dist/
 # Unreal Engine
+unreal/**/Build/
 unreal/**/Binaries/
 unreal/**/DerivedDataCache/
+unreal/**/LocalDerivedDataCache/
 unreal/**/Intermediate/
 unreal/**/Saved/
 unreal/**/.vs/
+unreal/**/.vscode/
+unreal/**/.idea/
+unreal/**/Staging/
+unreal/**/Packaged/
+unreal/**/Dumps/
+unreal/**/Content/Developers/
+unreal/**/*.pdb
+unreal/**/*.exp
+unreal/**/*.ilk
+unreal/**/*.lib
+unreal/**/*.dll
+unreal/**/*.exe
+unreal/**/*.target
+unreal/**/*.modules
+unreal/**/*.sln
+unreal/**/*.slnx
+unreal/**/*.csproj
+unreal/**/*.uproject.user
+unreal/**/*.VC.opendb
 unreal/**/*.VC.db
 unreal/**/*.suo
+unreal/**/*.opensdf
+unreal/**/*.sdf
 
 # Legacy Unity checkout
 unity/**/[Ll]ibrary/

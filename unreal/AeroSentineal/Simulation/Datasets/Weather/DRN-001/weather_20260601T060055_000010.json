@@ -3,15 +3,15 @@
 	"drone_id": "DRN-001",
 	"sensor": "Weather",
 	"sample_index": 10,
-	"sim_seconds": 55.059303771704435,
-	"utc_iso": "2026-06-01T06:00:55.059Z",
+	"sim_seconds": 55.021867386996746,
+	"utc_iso": "2026-06-01T06:00:55.021Z",
 	"pose":
 	{
 		"engine_location_cm":
 		{
-			"x": 42665.357995001359,
+			"x": 66679.368965439906,
 			"y": 130000,
-			"z": 18283.875495365181
+			"z": 18515.286445174581
 		},
 		"engine_rotation_deg":
 		{
@@ -21,9 +21,9 @@
 		},
 		"wgs84":
 		{
-			"latitude": 46.469437861171677,
-			"longitude": 6.9151069562009129,
-			"altitude_m": 562.8387549536518
+			"latitude": 46.469330835690755,
+			"longitude": 6.9182274846321468,
+			"altitude_m": 565.15286445174581
 		}
 	},
 	"region":
@@ -35,8 +35,8 @@
 	"vehicle":
 	{
 		"state": "Patrolling",
-		"battery_fraction": 0.97507256269454956,
-		"battery_wh": 96.532180786132812
+		"battery_fraction": 0.96441632509231567,
+		"battery_wh": 95.477218627929688
 	},
 	"ground_truth":
 	{
@@ -46,14 +46,14 @@
 	"weather":
 	{
 		"dropout": false,
-		"air_temperature_c_ground_truth": 16,
-		"air_temperature_c_measured": 15.532025337219238,
-		"wind_speed_mps_ground_truth": 6,
-		"wind_speed_mps_measured": 6.2071933746337891,
+		"air_temperature_c_ground_truth": 22,
+		"air_temperature_c_measured": 21.968345642089844,
+		"wind_speed_mps_ground_truth": 2,
+		"wind_speed_mps_measured": 2.0203492641448975,
 		"precipitation_mm_per_hour_ground_truth": 0,
-		"precipitation_mm_per_hour_measured": 0.065835453569889069,
-		"visibility_m_ground_truth": 14000,
-		"visibility_m_measured": 14513.7646484375,
+		"precipitation_mm_per_hour_measured": 0,
+		"visibility_m_ground_truth": 25000,
+		"visibility_m_measured": 25451.841796875,
 		"hazard_delta":
 		{
 			"temperature_delta_c": 0,
@@ -61,10 +61,10 @@
 		},
 		"atmosphere_ground_truth":
 		{
-			"cloud_coverage": 0.80000001192092896,
-			"fog_density": 0.014999999664723873,
-			"sun_intensity": 2.5,
-			"sky_light_intensity": 0.89999997615814209
+			"cloud_coverage": 0.05000000074505806,
+			"fog_density": 0.0080000003799796104,
+			"sun_intensity": 10,
+			"sky_light_intensity": 1
 		},
 		"sensor_bias_c": 0.10000000149011612,
 		"sensor_sigma_c": 0.40000000596046448,

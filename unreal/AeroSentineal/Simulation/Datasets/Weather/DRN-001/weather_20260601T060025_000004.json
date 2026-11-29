@@ -3,27 +3,27 @@
 	"drone_id": "DRN-001",
 	"sensor": "Weather",
 	"sample_index": 4,
-	"sim_seconds": 25.045327518135309,
-	"utc_iso": "2026-06-01T06:00:25.045Z",
+	"sim_seconds": 25.011509496718645,
+	"utc_iso": "2026-06-01T06:00:25.011Z",
 	"pose":
 	{
 		"engine_location_cm":
 		{
 			"x": 38000,
 			"y": 130000,
-			"z": 7611.7126820671128
+			"z": 15787.96918165402
 		},
 		"engine_rotation_deg":
 		{
 			"pitch": 0,
-			"yaw": 0,
+			"yaw": 180,
 			"roll": -0
 		},
 		"wgs84":
 		{
 			"latitude": 46.469458643852363,
 			"longitude": 6.9145007087989585,
-			"altitude_m": 456.11712682067116
+			"altitude_m": 537.87969181654023
 		}
 	},
 	"region":
@@ -35,8 +35,8 @@
 	"vehicle":
 	{
 		"state": "Ascending",
-		"battery_fraction": 0.99652737379074097,
-		"battery_wh": 98.656211853027344
+		"battery_fraction": 0.98161995410919189,
+		"battery_wh": 97.180374145507812
 	},
 	"ground_truth":
 	{
@@ -47,13 +47,13 @@
 	{
 		"dropout": false,
 		"air_temperature_c_ground_truth": 22,
-		"air_temperature_c_measured": 22.533754348754883,
+		"air_temperature_c_measured": 22.430694580078125,
 		"wind_speed_mps_ground_truth": 2,
-		"wind_speed_mps_measured": 1.378864049911499,
+		"wind_speed_mps_measured": 1.6009619235992432,
 		"precipitation_mm_per_hour_ground_truth": 0,
-		"precipitation_mm_per_hour_measured": 0.050024677067995071,
+		"precipitation_mm_per_hour_measured": 0,
 		"visibility_m_ground_truth": 25000,
-		"visibility_m_measured": 25085.8515625,
+		"visibility_m_measured": 26285.41796875,
 		"hazard_delta":
 		{
 			"temperature_delta_c": 0,

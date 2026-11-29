@@ -81,7 +81,8 @@ enum class EAeroWeatherPreset : uint8
 	Overcast		UMETA(DisplayName = "Overcast"),
 	Rain			UMETA(DisplayName = "Rain"),
 	Storm			UMETA(DisplayName = "Storm"),
-	Fog				UMETA(DisplayName = "Fog")
+	Fog				UMETA(DisplayName = "Fog"),
+	Snow			UMETA(DisplayName = "Snow")
 };
 
 /**

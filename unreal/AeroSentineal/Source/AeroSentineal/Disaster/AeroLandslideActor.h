@@ -7,6 +7,7 @@
 #include "AeroLandslideActor.generated.h"
 
 class UStaticMeshComponent;
+class UNiagaraComponent;
 
 /**
  * Slope failure.
@@ -45,6 +46,13 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Aero|Disaster|Landslide")
 	TObjectPtr<UStaticMeshComponent> DebrisMass;
+
+	/** Tumbling rock and dust kicked up along the slide. Driven by "Severity", scaled to the footprint. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Aero|Disaster|Landslide")
+	TObjectPtr<UNiagaraComponent> DebrisFX;
+
+	/** Last severity pushed to the debris system, so an unchanged frame does not re-set it. */
+	float DebrisFXSeverity = -1.0f;
 
 	/** World position the debris front has reached, cm. */
 	UFUNCTION(BlueprintPure, Category = "Aero|Disaster|Landslide")
