@@ -149,22 +149,35 @@ void AAeroDronePawn::Tick(float DeltaSeconds)
 	// autonomous state may fight it for the position.
 	if (bExternalControlActive)
 	{
-		const FRotator CurrentRotation = GetActorRotation();
-		FVector NewLocation = PreviousLocation + CurrentRotation.RotateVector(CommandedBodyVelocity) * DeltaSeconds;
+		const UWorld* World = GetWorld();
+		const double Now = World ? World->GetRealTimeSeconds() : LastExternalControlCommandTimeSeconds;
+		const double LeaseSeconds = FMath::Max(ExternalControlLeaseSeconds, 0.1f);
+		if (Now - LastExternalControlCommandTimeSeconds <= LeaseSeconds)
+		{
+			const FRotator CurrentRotation = GetActorRotation();
+			FVector NewLocation = PreviousLocation + CurrentRotation.RotateVector(CommandedBodyVelocity) * DeltaSeconds;
 
-		// Envelope clamp so a random policy cannot fly the airframe off the map.
-		NewLocation.X = FMath::Clamp(NewLocation.X, HomeLocation.X - MaxHorizontalRange, HomeLocation.X + MaxHorizontalRange);
-		NewLocation.Y = FMath::Clamp(NewLocation.Y, HomeLocation.Y - MaxHorizontalRange, HomeLocation.Y + MaxHorizontalRange);
-		NewLocation.Z = FMath::Clamp(NewLocation.Z, HomeLocation.Z + MinAltitudeAboveHome, HomeLocation.Z + MaxAltitudeAboveHome);
-		SetActorLocation(NewLocation, false);
+			// Envelope clamp so a random policy cannot fly the airframe off the map.
+			NewLocation.X = FMath::Clamp(NewLocation.X, HomeLocation.X - MaxHorizontalRange, HomeLocation.X + MaxHorizontalRange);
+			NewLocation.Y = FMath::Clamp(NewLocation.Y, HomeLocation.Y - MaxHorizontalRange, HomeLocation.Y + MaxHorizontalRange);
+			NewLocation.Z = FMath::Clamp(NewLocation.Z, HomeLocation.Z + MinAltitudeAboveHome, HomeLocation.Z + MaxAltitudeAboveHome);
+			SetActorLocation(NewLocation, false);
 
-		SetActorRotation(FRotator(CurrentRotation.Pitch,
-			CurrentRotation.Yaw + CommandedYawRateDegPerSec * DeltaSeconds,
-			CurrentRotation.Roll));
+			SetActorRotation(FRotator(CurrentRotation.Pitch,
+				CurrentRotation.Yaw + CommandedYawRateDegPerSec * DeltaSeconds,
+				CurrentRotation.Roll));
 
-		// Report what actually happened, not what was commanded: a clamped axis is not moving.
-		CurrentVelocity = (GetActorLocation() - PreviousLocation) / FMath::Max(DeltaSeconds, KINDA_SMALL_NUMBER);
-		return;
+			// Report what actually happened, not what was commanded: a clamped axis is not moving.
+			CurrentVelocity = (GetActorLocation() - PreviousLocation) / FMath::Max(DeltaSeconds, KINDA_SMALL_NUMBER);
+			return;
+		}
+
+		UE_LOG(LogAeroSentinel, Warning,
+			TEXT("Drone %s external-control lease expired; handing back to the return mission."),
+			*GetName());
+		ClearFlightCommand();
+		SetExternalControlActive(false);
+		RequestReturn();
 	}
 
 	switch (DroneState)
@@ -484,6 +497,11 @@ void AAeroDronePawn::SetExternalControlActive(bool bActive)
 	CommandedYawRateDegPerSec = 0.0f;
 	CurrentVelocity = FVector::ZeroVector;
 	StateElapsed = 0.0f;
+	if (bActive)
+	{
+		const UWorld* World = GetWorld();
+		LastExternalControlCommandTimeSeconds = World ? World->GetRealTimeSeconds() : 0.0;
+	}
 
 	UE_LOG(LogAeroSentinel, Log, TEXT("Drone %s external control %s at %s"),
 		*GetName(), bActive ? TEXT("engaged") : TEXT("released"), *GetActorLocation().ToCompactString());
@@ -499,6 +517,8 @@ void AAeroDronePawn::ApplyFlightCommand(const FVector& BodyVelocity, float YawRa
 
 	CommandedBodyVelocity = BodyVelocity.GetClampedToMaxSize(FMath::Max(MaxCommandedSpeed, 0.0f));
 	CommandedYawRateDegPerSec = FMath::Clamp(YawRateDegPerSec, -TurnRate, TurnRate);
+	const UWorld* World = GetWorld();
+	LastExternalControlCommandTimeSeconds = World ? World->GetRealTimeSeconds() : LastExternalControlCommandTimeSeconds;
 }
 
 void AAeroDronePawn::ClearFlightCommand()

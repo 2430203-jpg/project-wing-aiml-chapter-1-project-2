@@ -1,6 +1,7 @@
 """D1: detectors. Everything returns `Detection` contracts so models are swappable."""
 from __future__ import annotations
 
+import math
 from typing import Protocol
 
 from aerosentinel_schemas import Detection, HazardType, Observation
@@ -18,12 +19,50 @@ class ThresholdDetector:
         self.thr = water_level_m
 
     def detect(self, obs: Observation) -> list[Detection]:
-        lvl = obs.readings.get("water_level_m", 0.0)
-        if lvl < self.thr:
-            return []
-        conf = min(1.0, 0.5 + (lvl - self.thr) / 2)
-        return [Detection(observation_id=obs.id, hazard=HazardType.FLOOD, confidence=conf,
-                          geo=obs.position, model_version=self.version)]
+        detections = []
+        water_level = next(
+            (
+                obs.readings[key]
+                for key in ("water_level_m", "water_depth_m")
+                if key in obs.readings and math.isfinite(obs.readings[key])
+            ),
+            None,
+        )
+        if water_level is not None and math.isfinite(water_level) and water_level >= self.thr:
+            confidence = min(1.0, 0.5 + (water_level - self.thr) / 2)
+            detections.append(self._detection(obs, HazardType.FLOOD, confidence))
+
+        # Scalar observations can carry direct evidence for other hazards too.
+        # Keep aliases aligned with the readings consumed by D2 measurements.
+        direct_signals = (
+            (HazardType.FIRE, ("fire_area_m2", "burn_area_m2")),
+            (HazardType.SMOKE, ("smoke_density",)),
+            (HazardType.LANDSLIDE, ("landslide_area_m2",)),
+            (HazardType.STRUCTURAL_CRACK, ("crack_length_mm", "crack_width_mm")),
+        )
+        for hazard, keys in direct_signals:
+            value = next(
+                (
+                    obs.readings[key]
+                    for key in keys
+                    if key in obs.readings
+                    and math.isfinite(obs.readings[key])
+                    and obs.readings[key] > 0
+                ),
+                None,
+            )
+            if value is not None:
+                detections.append(self._detection(obs, hazard, 0.75))
+        return detections
+
+    def _detection(self, obs: Observation, hazard: HazardType, confidence: float) -> Detection:
+        return Detection(
+            observation_id=obs.id,
+            hazard=hazard,
+            confidence=confidence,
+            geo=obs.position,
+            model_version=self.version,
+        )
 
 
 class YoloDetector:

@@ -1,0 +1,50 @@
+{
+  "additionalProperties": false,
+  "description": "An unusual / accelerating change flagged on a time series (D3).",
+  "properties": {
+    "id": {
+      "title": "Id",
+      "type": "string"
+    },
+    "region_id": {
+      "title": "Region Id",
+      "type": "string"
+    },
+    "zone_id": {
+      "title": "Zone Id",
+      "type": "string"
+    },
+    "metric": {
+      "title": "Metric",
+      "type": "string"
+    },
+    "method": {
+      "title": "Method",
+      "type": "string"
+    },
+    "score": {
+      "title": "Score",
+      "type": "number"
+    },
+    "timestamp": {
+      "format": "date-time",
+      "title": "Timestamp",
+      "type": "string"
+    },
+    "note": {
+      "default": "",
+      "title": "Note",
+      "type": "string"
+    }
+  },
+  "required": [
+    "region_id",
+    "zone_id",
+    "metric",
+    "method",
+    "score",
+    "timestamp"
+  ],
+  "title": "AnomalyEvent",
+  "type": "object"
+}

@@ -1,0 +1,107 @@
+{
+  "$defs": {
+    "GeoPoint": {
+      "additionalProperties": false,
+      "description": "WGS84 position. alt_m is metres above ground level (AGL) unless stated.",
+      "properties": {
+        "lat": {
+          "maximum": 90,
+          "minimum": -90,
+          "title": "Lat",
+          "type": "number"
+        },
+        "lon": {
+          "maximum": 180,
+          "minimum": -180,
+          "title": "Lon",
+          "type": "number"
+        },
+        "alt_m": {
+          "default": 0.0,
+          "title": "Alt M",
+          "type": "number"
+        }
+      },
+      "required": [
+        "lat",
+        "lon"
+      ],
+      "title": "GeoPoint",
+      "type": "object"
+    },
+    "SensorType": {
+      "enum": [
+        "rgb",
+        "thermal",
+        "water_level",
+        "rainfall",
+        "soil_moisture",
+        "weather",
+        "gas",
+        "telemetry"
+      ],
+      "title": "SensorType",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "One capture from one sensor at one place and time.",
+  "properties": {
+    "id": {
+      "title": "Id",
+      "type": "string"
+    },
+    "region_id": {
+      "title": "Region Id",
+      "type": "string"
+    },
+    "zone_id": {
+      "title": "Zone Id",
+      "type": "string"
+    },
+    "patrol_id": {
+      "title": "Patrol Id",
+      "type": "string"
+    },
+    "sensor": {
+      "$ref": "#/$defs/SensorType"
+    },
+    "timestamp": {
+      "format": "date-time",
+      "title": "Timestamp",
+      "type": "string"
+    },
+    "position": {
+      "$ref": "#/$defs/GeoPoint"
+    },
+    "image_uri": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Image Uri"
+    },
+    "readings": {
+      "additionalProperties": {
+        "type": "number"
+      },
+      "title": "Readings",
+      "type": "object"
+    }
+  },
+  "required": [
+    "region_id",
+    "zone_id",
+    "patrol_id",
+    "sensor",
+    "timestamp",
+    "position"
+  ],
+  "title": "Observation",
+  "type": "object"
+}

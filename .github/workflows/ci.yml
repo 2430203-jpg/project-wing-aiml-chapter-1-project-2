@@ -10,3 +10,14 @@ jobs:
       - run: pip install -e packages/schemas -e "python[dev]"
       - run: ruff check packages python integration scripts
       - run: python -m pytest packages/schemas/tests python/tests integration/tests -q   # includes the e2e smoke test
+  dashboard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: dashboard/package-lock.json
+      - run: npm ci --prefix dashboard
+      - run: npm --prefix dashboard run build

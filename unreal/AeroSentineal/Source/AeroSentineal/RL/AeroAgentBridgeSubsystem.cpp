@@ -81,6 +81,7 @@ void UAeroAgentBridgeSubsystem::SetBridgeEnabled(bool bEnabled)
 		// A stale action from a previous session must not fire as the first step of this one.
 		LastActionStamp = 0;
 		StepIndex = 0;
+		SessionId.Reset();
 
 		const float Interval = 1.0f / FMath::Max(PollHz, 1.0f);
 		World->GetTimerManager().SetTimer(PollTimer, this, &UAeroAgentBridgeSubsystem::PollBridge, Interval, true);
@@ -175,14 +176,47 @@ void UAeroAgentBridgeSubsystem::PollBridge()
 		return;
 	}
 
-	LastActionStamp = StampTicks;
-
+	FString RequestedSession;
+	if (!Action->TryGetStringField(TEXT("session"), RequestedSession) || RequestedSession.IsEmpty())
+	{
+		return;
+	}
 	int32 RequestedStep = StepIndex;
-	Action->TryGetNumberField(TEXT("step"), RequestedStep);
-	StepIndex = RequestedStep;
-
+	if (!Action->TryGetNumberField(TEXT("step"), RequestedStep) || RequestedStep < 0)
+	{
+		return;
+	}
 	bool bReset = false;
 	Action->TryGetBoolField(TEXT("reset"), bReset);
+
+	if (bReset)
+	{
+		if (RequestedStep != 0)
+		{
+			return;
+		}
+	}
+	else if (RequestedSession != SessionId || RequestedStep != StepIndex + 1)
+	{
+		return;
+	}
+
+	double Vx = 0.0;
+	double Vy = 0.0;
+	double Vz = 0.0;
+	double YawRate = 0.0;
+	if (!bReset)
+	{
+		if (!Action->TryGetNumberField(TEXT("vx"), Vx) ||
+			!Action->TryGetNumberField(TEXT("vy"), Vy) ||
+			!Action->TryGetNumberField(TEXT("vz"), Vz) ||
+			!Action->TryGetNumberField(TEXT("yaw_rate"), YawRate) ||
+			!FMath::IsFinite(Vx) || !FMath::IsFinite(Vy) ||
+			!FMath::IsFinite(Vz) || !FMath::IsFinite(YawRate))
+		{
+			return;
+		}
+	}
 
 	if (bReset)
 	{
@@ -192,19 +226,10 @@ void UAeroAgentBridgeSubsystem::PollBridge()
 		Drone->SetExternalControlActive(true);
 		Drone->ClearFlightCommand();
 
-		UE_LOG(LogAeroSentinel, Log, TEXT("Agent bridge: episode reset at step %d."), StepIndex);
+		UE_LOG(LogAeroSentinel, Log, TEXT("Agent bridge: episode reset at step %d."), RequestedStep);
 	}
 	else
 	{
-		double Vx = 0.0;
-		double Vy = 0.0;
-		double Vz = 0.0;
-		double YawRate = 0.0;
-		Action->TryGetNumberField(TEXT("vx"), Vx);
-		Action->TryGetNumberField(TEXT("vy"), Vy);
-		Action->TryGetNumberField(TEXT("vz"), Vz);
-		Action->TryGetNumberField(TEXT("yaw_rate"), YawRate);
-
 		Drone->SetExternalControlActive(true);
 		Drone->ApplyFlightCommand(
 			FVector(static_cast<float>(Vx), static_cast<float>(Vy), static_cast<float>(Vz)),
@@ -214,6 +239,9 @@ void UAeroAgentBridgeSubsystem::PollBridge()
 		Drone->ComputeStepReward();
 	}
 
+	StepIndex = RequestedStep;
+	SessionId = RequestedSession;
+	LastActionStamp = StampTicks;
 	WriteObservation(StepIndex);
 }
 
@@ -226,6 +254,7 @@ void UAeroAgentBridgeSubsystem::WriteObservation(int32 Step)
 	}
 
 	TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
+	Root->SetStringField(TEXT("session"), SessionId);
 	Root->SetNumberField(TEXT("step"), Step);
 	Root->SetNumberField(TEXT("episode_seconds"), Drone->GetEpisodeSimSeconds());
 	Root->SetNumberField(TEXT("state"), static_cast<int32>(Drone->GetDroneState()));

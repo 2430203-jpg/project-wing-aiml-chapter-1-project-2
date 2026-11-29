@@ -65,6 +65,8 @@ class SensorType(StrEnum):
     RAINFALL = "rainfall"
     SOIL_MOISTURE = "soil_moisture"
     WEATHER = "weather"
+    GAS = "gas"
+    TELEMETRY = "telemetry"
 
 
 class Severity(StrEnum):

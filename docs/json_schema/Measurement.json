@@ -1,0 +1,46 @@
+{
+  "additionalProperties": false,
+  "description": "Quantified severity of a Detection (D2).",
+  "properties": {
+    "id": {
+      "title": "Id",
+      "type": "string"
+    },
+    "detection_id": {
+      "title": "Detection Id",
+      "type": "string"
+    },
+    "metric": {
+      "title": "Metric",
+      "type": "string"
+    },
+    "value": {
+      "title": "Value",
+      "type": "number"
+    },
+    "unit": {
+      "title": "Unit",
+      "type": "string"
+    },
+    "uncertainty": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Uncertainty"
+    }
+  },
+  "required": [
+    "detection_id",
+    "metric",
+    "value",
+    "unit"
+  ],
+  "title": "Measurement",
+  "type": "object"
+}

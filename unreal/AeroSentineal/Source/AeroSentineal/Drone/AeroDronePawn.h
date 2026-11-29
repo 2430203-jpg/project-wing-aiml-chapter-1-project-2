@@ -430,6 +430,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aero|RL")
 	float MaxCommandedSpeed = 3000.0f;
 
+	/** Maximum time external control remains active without another command. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aero|RL|Safety")
+	float ExternalControlLeaseSeconds = 2.0f;
+
+	double LastExternalControlCommandTimeSeconds = 0.0;
+
 protected:
 	void SetDroneState(EAeroDroneState NewState);
 

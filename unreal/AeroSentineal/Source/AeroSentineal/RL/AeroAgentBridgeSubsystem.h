@@ -20,12 +20,12 @@ class AAeroDronePawn;
  *   observation.json  written here, read by the trainer
  *
  * Protocol, one step:
- *   1. trainer writes action.json:  {"step": 12, "vx": 800, "vy": 0, "vz": 0, "yaw_rate": 15}
- *      or, at the start of an episode: {"step": 0, "reset": true}
+ *   1. trainer writes action.json:  {"session": "<id>", "step": 1, "vx": 800, "vy": 0, "vz": 0, "yaw_rate": 15}
+ *      or, at the start of an episode: {"session": "<new-id>", "step": 0, "reset": true}
  *   2. this subsystem notices the new file, applies the command, and writes observation.json:
- *      {"step": 12, "state": 8, "pos": [..], "vel": [..], "yaw": .., "obs": [16 floats],
+ *      {"session": "<id>", "step": 1, "state": 8, "pos": [..], "vel": [..], "yaw": .., "obs": [..],
  *       "reward": .., "terminated": false, "truncated": false, "done": false}
- *   3. trainer waits for "step" in observation.json to equal the step it sent, then reads it.
+ *   3. trainer waits for "session" and "step" in observation.json to match, then reads it.
  *
  * A step id is echoed so the trainer never consumes a stale observation, and an unparsable action
  * file (still being written) is simply skipped until the next tick instead of being applied as 0.
@@ -69,6 +69,8 @@ protected:
 	AAeroDronePawn* ResolveDrone();
 
 	void WriteObservation(int32 Step);
+
+	FString SessionId;
 
 	/** Poll the action file every frame by default; a 60 Hz trainer and a 60 Hz sim stay in step. */
 	UPROPERTY(EditAnywhere, Category = "Aero|RL")

@@ -12,6 +12,12 @@ class DockSimulator:
     charge_pct_per_min: float = 2.0
     ready_pct: float = 95.0
 
+    def __post_init__(self) -> None:
+        if self.charge_pct_per_min <= 0:
+            raise ValueError("charge_pct_per_min must be positive")
+        if not 0 <= self.ready_pct <= 100:
+            raise ValueError("ready_pct must be between 0 and 100")
+
     def is_ready(self, battery_pct: float) -> bool:
         return battery_pct >= self.ready_pct
 
