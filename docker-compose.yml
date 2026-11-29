@@ -4,15 +4,25 @@ services:
     environment: { POSTGRES_PASSWORD: aerosentinel, POSTGRES_DB: aerosentinel }
     ports: ["5432:5432"]
     volumes: ["pgdata:/home/postgres/pgdata/data", "./python/src/aerosentinel/storage/migrations:/docker-entrypoint-initdb.d:ro"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d aerosentinel"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
   objects:
     image: minio/minio
     command: server /data --console-address ":9001"
-    environment: { MINIO_ROOT_USER: aerosentinel, MINIO_ROOT_PASSWORD: aerosentinel }
+    environment: { MINIO_ROOT_USER: aerosentinel, MINIO_ROOT_PASSWORD: aerosentinel-dev-only }
     ports: ["9000:9000", "9001:9001"]
     volumes: ["objdata:/data"]
   api:
     build: .
     env_file: .env.example
-    depends_on: [db, objects]
+    depends_on:
+      db:
+        condition: service_healthy
+      objects:
+        condition: service_started
     ports: ["8000:8000"]
 volumes: { pgdata: {}, objdata: {} }

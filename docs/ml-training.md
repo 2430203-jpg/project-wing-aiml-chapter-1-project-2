@@ -21,12 +21,23 @@ under **Project Settings -> Game -> AeroSentinel Simulation** to change the outp
 contain continuous samples and at least one triggered event; windows without a complete future
 label horizon are excluded.
 
+For live local monitoring, start `make api` and `make ingest-unreal` in separate terminals before
+running the Unreal level. The watcher forwards the exported observations to the API, which persists
+them, runs the scalar detection and baseline-risk pipeline, and broadcasts any resulting alerts.
+This telemetry path is one-way. To control the kinematic Unreal simulation, use
+`aerosentinel.autonomy.unreal_bridge.UnrealAgentBridge` with the project
+`Simulation/AgentBridge/` directory. It exchanges sequenced session/step actions and observations;
+Unreal clamps the command envelope and returns control to its mission after two seconds without a
+renewed command. Run a small test while the level is playing with
+`python scripts/control_unreal_sim.py --vx 100 --steps 10`; command velocities are in cm/s in the
+drone body frame. It is not a ROS 2/PX4 or real-flight bridge.
+
 ## Train
 
 Install the optional ML dependencies from the repository root:
 
 ```powershell
-python -m pip install -e "python[ml]"
+python -m pip install -e packages/schemas -e "python[ml]"
 ```
 
 Train from the Unreal dataset:
@@ -63,3 +74,33 @@ of reporting a misleading score.
 
 This model is an offline simulation-trained prototype. Validate calibration and performance on
 held-out scenarios and real sensor data before using its scores to drive operational alerts.
+
+## Synthetic-only model smoke tests
+
+The available Unreal export does not contain usable bounding-box labels or enough complete
+multi-hazard sequences for honest held-out evaluation. For repeatable pipeline checks, generate
+separate synthetic datasets and train non-deployable baselines:
+
+```powershell
+python scripts/train_synthetic_risk.py `
+  --output models/aerosentinel-risk-synthetic.pt
+
+python scripts/train_synthetic_yolo.py `
+  --output models/aerosentinel-yolo-synthetic.pt
+```
+
+The risk script splits entire simulator seeds between training and validation. The YOLO script
+generates geometric hazard scenes with generated boxes, trains `yolov8n` from random initialization,
+and validates on separately seeded scenes. Both save a `.metrics.json` report and explicitly mark
+their artifacts `deployable: false`. These metrics only show that the synthetic pipelines execute;
+they are not estimates of performance on Unreal camera output, aerial imagery, or real disasters.
+
+The current 16-seed risk run held out 3 seeds and scored 6,282 windows. At a fixed 0.5 threshold,
+flood precision/recall/F1 were 0.289/0.898/0.437 (Brier 0.182), and fire metrics were
+0.290/0.963/0.445 (Brier 0.123). The low precision indicates substantial false alarms even in this
+synthetic experiment; do not use these probabilities for operational alerting.
+
+The current YOLO run used 600 generated training images and 200 separately seeded validation
+images. Its synthetic validation precision/recall were 0.992/1.000, mAP50 was 0.995, and mAP50-95
+was 0.783. The generated scenes and labels are intentionally simple, so these high scores must not
+be interpreted as real-image detection performance.

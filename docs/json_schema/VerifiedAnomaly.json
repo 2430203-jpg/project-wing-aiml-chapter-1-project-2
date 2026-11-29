@@ -1,0 +1,67 @@
+{
+  "$defs": {
+    "HazardType": {
+      "enum": [
+        "flood",
+        "fire",
+        "smoke",
+        "landslide",
+        "structural_crack"
+      ],
+      "title": "HazardType",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Result of the Investigate state (C5): did the drone confirm the issue?",
+  "properties": {
+    "id": {
+      "title": "Id",
+      "type": "string"
+    },
+    "anomaly_id": {
+      "title": "Anomaly Id",
+      "type": "string"
+    },
+    "verified": {
+      "title": "Verified",
+      "type": "boolean"
+    },
+    "hazard": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/HazardType"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "confidence": {
+      "maximum": 1,
+      "minimum": 0,
+      "title": "Confidence",
+      "type": "number"
+    },
+    "evidence_observation_ids": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Evidence Observation Ids",
+      "type": "array"
+    },
+    "timestamp": {
+      "format": "date-time",
+      "title": "Timestamp",
+      "type": "string"
+    }
+  },
+  "required": [
+    "anomaly_id",
+    "verified",
+    "confidence"
+  ],
+  "title": "VerifiedAnomaly",
+  "type": "object"
+}

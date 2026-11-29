@@ -1,0 +1,70 @@
+{
+  "$defs": {
+    "DroneMode": {
+      "enum": [
+        "docked",
+        "flying",
+        "error"
+      ],
+      "title": "DroneMode",
+      "type": "string"
+    },
+    "GeoPoint": {
+      "additionalProperties": false,
+      "description": "WGS84 position. alt_m is metres above ground level (AGL) unless stated.",
+      "properties": {
+        "lat": {
+          "maximum": 90,
+          "minimum": -90,
+          "title": "Lat",
+          "type": "number"
+        },
+        "lon": {
+          "maximum": 180,
+          "minimum": -180,
+          "title": "Lon",
+          "type": "number"
+        },
+        "alt_m": {
+          "default": 0.0,
+          "title": "Alt M",
+          "type": "number"
+        }
+      },
+      "required": [
+        "lat",
+        "lon"
+      ],
+      "title": "GeoPoint",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "position": {
+      "$ref": "#/$defs/GeoPoint"
+    },
+    "battery_pct": {
+      "maximum": 100,
+      "minimum": 0,
+      "title": "Battery Pct",
+      "type": "number"
+    },
+    "mode": {
+      "$ref": "#/$defs/DroneMode"
+    },
+    "timestamp": {
+      "format": "date-time",
+      "title": "Timestamp",
+      "type": "string"
+    }
+  },
+  "required": [
+    "position",
+    "battery_pct",
+    "mode",
+    "timestamp"
+  ],
+  "title": "DroneState",
+  "type": "object"
+}

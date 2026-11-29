@@ -1,0 +1,170 @@
+{
+  "metadata": {
+    "created_at": "2026-11-29T02:38:31.139575+00:00",
+    "training_dataset": "aerosentinel-2d-synthetic/1",
+    "validation_scope": "held-out scenario seeds from the same synthetic generator",
+    "deployable": false,
+    "feature_names": [
+      "rainfall_mm_per_hour",
+      "soil_moisture_fraction",
+      "water_depth_m",
+      "air_temperature_c",
+      "wind_speed_mps",
+      "visibility_m",
+      "pm25_ug_per_m3",
+      "co2_ppm",
+      "position_x_km",
+      "position_y_km",
+      "surface_temp_c"
+    ],
+    "input_names": [
+      "rainfall_mm_per_hour",
+      "soil_moisture_fraction",
+      "water_depth_m",
+      "air_temperature_c",
+      "wind_speed_mps",
+      "visibility_m",
+      "pm25_ug_per_m3",
+      "co2_ppm",
+      "position_x_km",
+      "position_y_km",
+      "surface_temp_c",
+      "rainfall_mm_per_hour_available",
+      "soil_moisture_fraction_available",
+      "water_depth_m_available",
+      "air_temperature_c_available",
+      "wind_speed_mps_available",
+      "visibility_m_available",
+      "pm25_ug_per_m3_available",
+      "co2_ppm_available",
+      "position_x_km_available",
+      "position_y_km_available",
+      "surface_temp_c_available"
+    ],
+    "hazard_names": [
+      "flood",
+      "fire"
+    ],
+    "window_steps": 14,
+    "forecast_horizon_days": 3,
+    "scenario_count": 16,
+    "training_scenario_count": 13,
+    "validation_scenario_count": 3,
+    "training_scenarios": [
+      1,
+      2,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      12,
+      13,
+      14,
+      15
+    ],
+    "validation_scenarios": [
+      0,
+      3,
+      11
+    ],
+    "window_count": 33504,
+    "training_window_count": 27222,
+    "validation_window_count": 6282,
+    "best_epoch": 14,
+    "validation_loss": 0.6483533382415771,
+    "device": "cpu",
+    "training_positive_counts": {
+      "flood": 3543,
+      "fire": 1956
+    },
+    "validation_metrics": {
+      "flood": {
+        "samples": 6282,
+        "positives": 849,
+        "negatives": 5433,
+        "precision_at_0_5": 0.2891840607210626,
+        "recall_at_0_5": 0.8975265017667845,
+        "f1_at_0_5": 0.4374282433983927,
+        "brier_score": 0.18223904073238373
+      },
+      "fire": {
+        "samples": 6282,
+        "positives": 459,
+        "negatives": 5823,
+        "precision_at_0_5": 0.28964613368283093,
+        "recall_at_0_5": 0.9629629629629629,
+        "f1_at_0_5": 0.44534005037783375,
+        "brier_score": 0.1226954311132431
+      }
+    }
+  },
+  "training_loss": [
+    0.8043207797758217,
+    0.7001931822043339,
+    0.6863323704955177,
+    0.6796615168897842,
+    0.6714889211628738,
+    0.6647661279269227,
+    0.6613071979594243,
+    0.6552644262682743,
+    0.6494915344767493,
+    0.6461977978691926,
+    0.6432161750042695,
+    0.6403547766390646,
+    0.6360833007612671,
+    0.6338890416346625,
+    0.633895768682924,
+    0.6307845292491799,
+    0.6265060413585298,
+    0.6249109761561314,
+    0.6225183661894378,
+    0.6195999031360824,
+    0.6198479965987138
+  ],
+  "validation_loss_by_epoch": [
+    0.7202844619750977,
+    0.690159797668457,
+    0.6837465763092041,
+    0.6880553364753723,
+    0.6667286157608032,
+    0.6623426079750061,
+    0.6575947403907776,
+    0.6569900512695312,
+    0.6679840087890625,
+    0.6529187560081482,
+    0.6817979216575623,
+    0.6554644107818604,
+    0.6839755177497864,
+    0.6483533382415771,
+    0.666898787021637,
+    0.6522284150123596,
+    0.6675674319267273,
+    0.6708258986473083,
+    0.6637278199195862,
+    0.6534650325775146,
+    0.6707274317741394
+  ],
+  "validation_metrics": {
+    "flood": {
+      "samples": 6282,
+      "positives": 849,
+      "negatives": 5433,
+      "precision_at_0_5": 0.2891840607210626,
+      "recall_at_0_5": 0.8975265017667845,
+      "f1_at_0_5": 0.4374282433983927,
+      "brier_score": 0.18223904073238373
+    },
+    "fire": {
+      "samples": 6282,
+      "positives": 459,
+      "negatives": 5823,
+      "precision_at_0_5": 0.28964613368283093,
+      "recall_at_0_5": 0.9629629629629629,
+      "f1_at_0_5": 0.44534005037783375,
+      "brier_score": 0.1226954311132431
+    }
+  }
+}

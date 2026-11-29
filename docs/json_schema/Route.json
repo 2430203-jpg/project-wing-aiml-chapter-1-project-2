@@ -1,0 +1,70 @@
+{
+  "$defs": {
+    "GeoPoint": {
+      "additionalProperties": false,
+      "description": "WGS84 position. alt_m is metres above ground level (AGL) unless stated.",
+      "properties": {
+        "lat": {
+          "maximum": 90,
+          "minimum": -90,
+          "title": "Lat",
+          "type": "number"
+        },
+        "lon": {
+          "maximum": 180,
+          "minimum": -180,
+          "title": "Lon",
+          "type": "number"
+        },
+        "alt_m": {
+          "default": 0.0,
+          "title": "Alt M",
+          "type": "number"
+        }
+      },
+      "required": [
+        "lat",
+        "lon"
+      ],
+      "title": "GeoPoint",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "title": "Id",
+      "type": "string"
+    },
+    "region_id": {
+      "title": "Region Id",
+      "type": "string"
+    },
+    "waypoints": {
+      "items": {
+        "$ref": "#/$defs/GeoPoint"
+      },
+      "minItems": 1,
+      "title": "Waypoints",
+      "type": "array"
+    },
+    "est_duration_s": {
+      "minimum": 0,
+      "title": "Est Duration S",
+      "type": "number"
+    },
+    "est_battery_pct": {
+      "minimum": 0,
+      "title": "Est Battery Pct",
+      "type": "number"
+    }
+  },
+  "required": [
+    "region_id",
+    "waypoints",
+    "est_duration_s",
+    "est_battery_pct"
+  ],
+  "title": "Route",
+  "type": "object"
+}

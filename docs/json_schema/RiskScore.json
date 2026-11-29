@@ -1,0 +1,68 @@
+{
+  "$defs": {
+    "HazardType": {
+      "enum": [
+        "flood",
+        "fire",
+        "smoke",
+        "landslide",
+        "structural_crack"
+      ],
+      "title": "HazardType",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Forecast risk for a zone (D4).",
+  "properties": {
+    "region_id": {
+      "title": "Region Id",
+      "type": "string"
+    },
+    "zone_id": {
+      "title": "Zone Id",
+      "type": "string"
+    },
+    "hazard": {
+      "$ref": "#/$defs/HazardType"
+    },
+    "score": {
+      "maximum": 1,
+      "minimum": 0,
+      "title": "Score",
+      "type": "number"
+    },
+    "horizon_hours": {
+      "exclusiveMinimum": 0,
+      "title": "Horizon Hours",
+      "type": "integer"
+    },
+    "model_version": {
+      "title": "Model Version",
+      "type": "string"
+    },
+    "timestamp": {
+      "format": "date-time",
+      "title": "Timestamp",
+      "type": "string"
+    },
+    "drivers": {
+      "additionalProperties": {
+        "type": "number"
+      },
+      "title": "Drivers",
+      "type": "object"
+    }
+  },
+  "required": [
+    "region_id",
+    "zone_id",
+    "hazard",
+    "score",
+    "horizon_hours",
+    "model_version",
+    "timestamp"
+  ],
+  "title": "RiskScore",
+  "type": "object"
+}

@@ -15,6 +15,7 @@ class BaselineRiskModel:
                 rain_mm_h: float, level_slope_m_per_day: float, horizon_hours: int = 24) -> RiskScore:
         drivers = {"soil_moisture": 6.0 * (soil_moisture - 0.6), "rain": 0.15 * (rain_mm_h - 8),
                    "level_slope": 4.0 * level_slope_m_per_day}
-        score = 1 / (1 + math.exp(-sum(drivers.values())))
+        logit = max(-60.0, min(60.0, sum(drivers.values())))
+        score = 1 / (1 + math.exp(-logit))
         return RiskScore(region_id=region_id, zone_id=zone_id, hazard=HazardType.FLOOD, score=score,
                          horizon_hours=horizon_hours, model_version=self.version, timestamp=ts, drivers=drivers)

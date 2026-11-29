@@ -13,16 +13,19 @@ from aerosentinel.storage.repository import Repository
 @dataclass
 class IngestReport:
     accepted: int = 0
-    rejected: list[tuple[int, str]] = field(default_factory=list)  # (index, reason)
+    rejected: list[dict[str, int | str]] = field(default_factory=list)
+    observations: list[Observation] = field(default_factory=list)
 
 
-def ingest_observations(raw: list[dict[str, Any]], repo: Repository) -> IngestReport:
+def ingest_observations(raw: list[Any], repo: Repository) -> IngestReport:
+    """Validate each row independently and persist only the valid observations."""
     report, good = IngestReport(), []
     for i, row in enumerate(raw):
         try:
             good.append(Observation.model_validate(row))
         except ValidationError as e:
-            report.rejected.append((i, e.errors()[0]["msg"]))
+            report.rejected.append({"index": i, "reason": e.errors()[0]["msg"]})
     repo.add_observations(good)
     report.accepted = len(good)
+    report.observations = good
     return report

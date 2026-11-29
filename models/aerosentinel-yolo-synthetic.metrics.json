@@ -1,0 +1,26 @@
+{
+  "artifact_format": "aerosentinel-yolo-synthetic/1",
+  "training_dataset": "generated geometric hazard scenes; not Unreal or field imagery",
+  "validation_scope": "independently generated synthetic validation scenes",
+  "deployable": false,
+  "class_names": [
+    "flood",
+    "fire",
+    "smoke",
+    "landslide",
+    "crack"
+  ],
+  "train_images": 600,
+  "validation_images": 200,
+  "image_size": 256,
+  "epochs": 20,
+  "seed": 42,
+  "weights": "models\\aerosentinel-yolo-synthetic.pt",
+  "validation_metrics": {
+    "metrics/precision(B)": 0.9916346988826799,
+    "metrics/recall(B)": 1.0,
+    "metrics/mAP50(B)": 0.9949999999999999,
+    "metrics/mAP50-95(B)": 0.7828849282063417,
+    "fitness": 0.7828849282063417
+  }
+}

@@ -170,6 +170,29 @@ API documentation is available at `http://localhost:8000/docs` after starting th
 docker compose up
 ```
 
+For the local simulation MVP, use separate terminals:
+
+```bash
+make api
+make demo                 # or: make demo-fire
+```
+
+The demo writes observations, baseline risk scores, and alerts to the same repository used by the
+API (SQLite by default; PostgreSQL when `DATABASE_URL` is configured). Open another terminal to
+run `npm ci --prefix dashboard` once, then `make dashboard` to open the operator console at
+`http://localhost:5173`.
+
+To stream a running Unreal session's exported sensor records into the same local API, start
+`make ingest-unreal` in another terminal and then run `L_AeroValley` in Unreal. The watcher reads
+`unreal/AeroSentineal/Simulation/Datasets`, forwards only measured sensor fields, and checkpoints
+successfully ingested files. For kinematic simulation control, use
+`aerosentinel.autonomy.unreal_bridge.UnrealAgentBridge` with Unreal's
+`Simulation/AgentBridge` directory. It exchanges session-scoped actions and observations; the pawn
+clamps commands and returns to its mission if the two-second command lease expires. This is a
+simulation-only bridge. For a short command-line check while Unreal is running, use
+`python scripts/control_unreal_sim.py --vx 100 --steps 10`. ROS 2/PX4 SITL and real-flight control
+remain unvalidated and deferred.
+
 ## Repository Layout
 
 | Path | Responsibility |
