@@ -32,6 +32,58 @@ renewed command. Run a small test while the level is playing with
 `python scripts/control_unreal_sim.py --vx 100 --steps 10`; command velocities are in cm/s in the
 drone body frame. It is not a ROS 2/PX4 or real-flight bridge.
 
+## Train a PPO policy in Unreal
+
+The original action bridge was not a valid RL transition loop: it returned before the drone moved,
+used the drone's current location as its own waypoint, exposed ground-truth hazard values in the
+policy vector, and left externally controlled drones in the charging state. Those issues are
+corrected in the bridge and pawn: each action now advances a fixed simulation interval before reward
+and next observation are published; resets choose a real patrol goal and accept an explicit
+scenario seed; the 14-value policy observation contains relative goal position and sensor/
+proprioceptive values, not hazard labels or hazard locations; the battery drains during control;
+and success/failure rewards are one-shot.
+
+This is a kinematic navigation/avoidance training baseline, not a camera-perception policy, physics
+flight model, ROS 2/PX4 controller, or flight-ready artifact. The Unreal C++ changes must be
+compiled and run in PIE before training. Unreal Editor/build validation has not been completed in
+this workspace, so do not treat the Python tests as proof that the Unreal project builds or runs.
+
+Install the optional RL dependencies from the repository root (Python 3.11+):
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -e packages/schemas -e "python[rl]"
+```
+
+Open `unreal/AeroSentineal/AeroSentineal.uproject` in Unreal Engine, let it compile the C++ module,
+and press **Play** in `L_AeroValley`. The agent bridge auto-starts in PIE and exchanges files under
+`unreal/AeroSentineal/Simulation/AgentBridge/`. Keep PIE and the AeroSentinel simulation clock
+unpaused while training. In another terminal from the repository root, start with a short smoke run:
+
+```powershell
+.\.venv\Scripts\python.exe -m aerosentinel.autonomy.train_unreal_rl train `
+  --timesteps 100000 `
+  --eval-episodes 2 `
+  --seed 42 `
+  --device cpu
+```
+
+Then increase `--timesteps` and evaluation episodes for experiments. The trainer saves PPO
+checkpoints under `models/`, periodic checkpoints in a sibling checkpoint directory, and held-out
+scenario seeds, episode returns, lengths, and goal success rate in a `.metrics.json` report. Evaluate an existing
+checkpoint independently with:
+
+```powershell
+.\.venv\Scripts\python.exe -m aerosentinel.autonomy.train_unreal_rl evaluate `
+  models/aerosentinel-unreal-ppo.zip `
+  --episodes 20 `
+  --seed 10000 `
+  --device cpu
+```
+
+Use distinct scenario seeds for evaluation and never select a model solely from training return.
+The trainer reports all outputs as `simulation_only: true` and `deployable: false`; Unreal PIE
+execution and held-out-seed results are still required and are not claimed by this repository change.
+
 ## Train
 
 Install the optional ML dependencies from the repository root:
@@ -83,10 +135,26 @@ separate synthetic datasets and train non-deployable baselines:
 
 ```powershell
 python scripts/train_synthetic_risk.py `
-  --output models/aerosentinel-risk-synthetic.pt
+  --output models/aerosentinel-risk-synthetic.pt `
+  --seeds 16 `
+  --zones-per-seed 6 `
+  --days 365 `
+  --window-steps 14 `
+  --horizon-days 3 `
+  --epochs 30 `
+  --batch-size 128 `
+  --seed 42 `
+  --device cpu
 
 python scripts/train_synthetic_yolo.py `
-  --output models/aerosentinel-yolo-synthetic.pt
+  --output models/aerosentinel-yolo-synthetic.pt `
+  --train-per-class 120 `
+  --validation-per-class 40 `
+  --image-size 256 `
+  --epochs 20 `
+  --batch-size 16 `
+  --seed 42 `
+  --device cpu
 ```
 
 The risk script splits entire simulator seeds between training and validation. The YOLO script
@@ -95,12 +163,35 @@ and validates on separately seeded scenes. Both save a `.metrics.json` report an
 their artifacts `deployable: false`. These metrics only show that the synthetic pipelines execute;
 they are not estimates of performance on Unreal camera output, aerial imagery, or real disasters.
 
-The current 16-seed risk run held out 3 seeds and scored 6,282 windows. At a fixed 0.5 threshold,
-flood precision/recall/F1 were 0.289/0.898/0.437 (Brier 0.182), and fire metrics were
-0.290/0.963/0.445 (Brier 0.123). The low precision indicates substantial false alarms even in this
-synthetic experiment; do not use these probabilities for operational alerting.
+### Recorded baseline results
 
-The current YOLO run used 600 generated training images and 200 separately seeded validation
-images. Its synthetic validation precision/recall were 0.992/1.000, mAP50 was 0.995, and mAP50-95
-was 0.783. The generated scenes and labels are intentionally simple, so these high scores must not
-be interpreted as real-image detection performance.
+| Model | Synthetic evaluation split | Results | Interpretation |
+|---|---|---|---|
+| LSTM risk | 13 train seeds, 3 held-out seeds; 6,282 validation windows; 3-day horizon | Flood precision/recall/F1 at 0.5: 0.289/0.898/0.437; Brier 0.182. Fire: 0.290/0.963/0.445; Brier 0.123. | Low precision means many false alarms, even on data from the same generator. Not suitable for operational alerting. |
+| YOLOv8n | 600 generated train images; 200 independently seeded validation images; 5 geometric classes | Precision 0.992; recall 1.000; mAP50 0.995; mAP50-95 0.783. | Generated shapes and labels are intentionally simple. These scores say nothing about real-image detection quality. |
+
+These are the recorded outputs from one seed/configuration, not stable performance guarantees.
+The checkpoint and sidecar report are written to `models/`; the scripts above regenerate them.
+
+## Refinement and promotion checklist
+
+Do not tune or promote a model using these synthetic scores alone. A candidate is ready for a
+separate validation review only after the following evidence is available:
+
+1. **Dataset audit:** retain source/run identifiers, sensor coverage, label counts, image dimensions,
+   missing-data rates, and the exact train/validation/test assignment. For YOLO, visually inspect
+   sampled frames alongside their boxes and check label geometry.
+2. **Leakage-resistant evaluation:** keep entire scenario runs or seeds together. Reserve a final
+   test set that is not used for feature decisions, thresholds, or hyperparameter selection.
+3. **Relevant baselines:** compare the risk model against prevalence and simple threshold/persistence
+   baselines; compare YOLO against a no-detection baseline. Report per-hazard results and sample
+   counts, not only aggregate metrics.
+4. **Decision-quality analysis:** select alert thresholds on validation data for an explicitly
+   agreed false-alarm/miss trade-off. Report precision-recall curves and calibration for risk;
+   include per-class precision, recall, and mAP at stated IoU thresholds for detection.
+5. **External validation:** evaluate on held-out Unreal runs and then independently labeled,
+   representative aerial imagery and field sensor data. Document domain differences and failure
+   cases before considering any operational use.
+6. **Release controls:** version the dataset, code/configuration, checkpoint, and metrics together.
+   Keep synthetic weights marked non-deployable and do not connect them to alert thresholds or
+   flight behavior.

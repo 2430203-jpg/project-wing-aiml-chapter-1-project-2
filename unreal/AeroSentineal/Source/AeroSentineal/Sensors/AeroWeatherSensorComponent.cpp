@@ -112,6 +112,7 @@ void UAeroWeatherSensorComponent::CaptureSample(double SimulationSeconds)
 		if (!bDropped)
 		{
 			LastMeasuredTemperatureC = MeasuredTemperature;
+			bHasMeasuredTemperature = true;
 		}
 	}
 

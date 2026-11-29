@@ -49,6 +49,8 @@ void UAeroGasSensorComponent::CaptureSample(double SimulationSeconds)
 			+ AeroRecord::GaussianSample(SampleCount, SimulationSeconds, SaltCo2) * Co2SigmaPpm);
 		const float MeasuredPm25 = FMath::Max(0.0f, GroundTruthPm25 + Pm25BiasUgPerM3
 			+ AeroRecord::GaussianSample(SampleCount, SimulationSeconds, SaltPm25) * Pm25SigmaUgPerM3);
+		LastMeasuredPm25UgPerM3 = MeasuredPm25;
+		bHasMeasuredPm25 = true;
 
 		Gas->SetNumberField(TEXT("co2_ppm_ground_truth"), GroundTruthCo2);
 		Gas->SetNumberField(TEXT("co2_ppm_measured"), MeasuredCo2);

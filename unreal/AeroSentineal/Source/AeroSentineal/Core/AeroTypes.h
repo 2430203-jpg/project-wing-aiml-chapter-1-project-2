@@ -227,6 +227,14 @@ struct FAeroRLObservation
 	/** PM2.5 a sensor would read because of nearby hazards, ug/m3 added to the ambient background. */
 	UPROPERTY(BlueprintReadOnly, Category = "Aero|RL")
 	float LocalPm25DeltaUgPerM3 = 0.0f;
+
+	/** Last noisy temperature measurement, or zero until the first non-dropped sample. */
+	UPROPERTY(BlueprintReadOnly, Category = "Aero|RL")
+	float MeasuredTemperatureC = 0.0f;
+
+	/** Last noisy PM2.5 measurement, or zero until the first non-dropped sample. */
+	UPROPERTY(BlueprintReadOnly, Category = "Aero|RL")
+	float MeasuredPm25UgPerM3 = 0.0f;
 };
 
 /**

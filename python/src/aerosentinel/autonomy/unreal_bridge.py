@@ -16,9 +16,11 @@ class UnrealAgentObservation:
     step: int
     state: int
     episode_seconds: float
+    goal_radius_cm: float
     position: tuple[float, ...]
     velocity: tuple[float, ...]
     yaw: float
+    step_duration_seconds: float
     values: tuple[float, ...]
     reward: float
     terminated: bool
@@ -59,12 +61,23 @@ class UnrealAgentBridge:
         self.step_index = 0
         self._done = True
 
-    def reset(self) -> UnrealAgentObservation:
+    @property
+    def done(self) -> bool:
+        return self._done
+
+    def reset(self, *, seed: int | None = None) -> UnrealAgentObservation:
+        if seed is not None and (
+            not isinstance(seed, int) or isinstance(seed, bool) or seed < 0 or seed > 2_147_483_647
+        ):
+            raise ValueError("scenario seed must be an integer from 0 to 2147483647")
         self.session = uuid4().hex
         self.step_index = 0
         self._done = False
+        action: dict[str, Any] = {"session": self.session, "step": 0, "reset": True}
+        if seed is not None:
+            action["scenario_seed"] = seed
         try:
-            return self._exchange({"session": self.session, "step": 0, "reset": True})
+            return self._exchange(action)
         except (OSError, TimeoutError, ValueError):
             self._done = True
             raise
@@ -109,7 +122,9 @@ class UnrealAgentBridge:
 
     def stop(self) -> UnrealAgentObservation:
         """Send a zero-velocity step before ending a control loop."""
-        return self.step(0.0, 0.0, 0.0, 0.0)
+        observation = self.step(0.0, 0.0, 0.0, 0.0)
+        self._done = True
+        return observation
 
     def _exchange(self, action: dict[str, Any]) -> UnrealAgentObservation:
         self.directory.mkdir(parents=True, exist_ok=True)
@@ -192,14 +207,21 @@ def _parse_observation(payload: dict[str, Any]) -> UnrealAgentObservation:
     if not isinstance(observation_values, list) or not observation_values:
         raise ValueError("Unreal observation field 'obs' must be a non-empty number list")
 
+    step_duration_seconds = number("step_duration_seconds")
+    goal_radius_cm = number("goal_radius_cm")
+    if step_duration_seconds <= 0 or goal_radius_cm <= 0:
+        raise ValueError("Unreal step duration and goal radius must be positive")
+
     return UnrealAgentObservation(
         session=session,
         step=step,
         state=state,
         episode_seconds=number("episode_seconds"),
+        goal_radius_cm=goal_radius_cm,
         position=vector("pos", 3),
         velocity=vector("vel", 3),
         yaw=number("yaw"),
+        step_duration_seconds=step_duration_seconds,
         values=vector("obs", len(observation_values)),
         reward=number("reward"),
         terminated=terminated,

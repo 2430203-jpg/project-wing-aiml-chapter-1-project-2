@@ -333,11 +333,11 @@ public:
 	FAeroRLObservation GetObservation() const;
 
 	/**
-	 * The same observation as a fixed-layout float vector, which is what a training loop wants:
+	 * The same observation as a fixed-layout float vector for a policy:
 	 * [0..2] position relative to home (cm), [3..5] velocity (cm/s), [6] yaw (deg),
-	 * [7] altitude above home (cm), [8] battery fraction, [9] distance to waypoint (cm),
-	 * [10] distance to the nearest live hazard (cm), [11] hazard severity at the airframe,
-	 * [12] local temperature delta from hazards (C), [13] local PM2.5 delta from hazards (ug/m3).
+	 * [7] altitude above home (cm), [8] battery fraction, [9..11] relative goal position (cm),
+	 * [12] last measured temperature (C), [13] last measured PM2.5 (ug/m3). No ground-truth hazard
+	 * labels or privileged hazard positions are included in the policy observation.
 	 */
 	UFUNCTION(BlueprintPure, Category = "Aero|RL")
 	TArray<float> GetObservationVector() const;
@@ -350,7 +350,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Aero|RL")
 	void ResetEpisode();
 
-	/** Waypoint the mission is currently flying to. Invalid when idle or under external control. */
+	void ResetEpisodeWithScenarioSeed(int32 ScenarioSeed);
+
+	/** Active mission waypoint or the designated RL goal while externally controlled. */
 	UFUNCTION(BlueprintPure, Category = "Aero|RL")
 	FVector GetActiveWaypoint() const;
 
@@ -360,9 +362,21 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aero|RL|Reward")
 	float RewardPerMeterClosed = 0.01f;
 
-	/** One-off reward for standing inside EpisodeGoalRadiusCm of the waypoint. */
+	/** One-off reward for reaching the episode goal. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aero|RL|Reward")
 	float RewardGoalReached = 1.0f;
+
+	/** One-time penalty if the episode terminates before reaching the goal. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aero|RL|Reward")
+	float RewardEpisodeFailure = -5.0f;
+
+	/** Hazard distance inside which proximity shaping is applied, in cm. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aero|RL|Reward")
+	float HazardSafetyRadiusCm = 6000.0f;
+
+	/** Maximum proximity-shaping penalty per action step. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aero|RL|Reward")
+	float HazardProximityPenalty = 0.1f;
 
 	/** Radius that counts as having reached the waypoint, cm. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aero|RL|Reward")
@@ -385,15 +399,13 @@ public:
 	 * own distance and energy baselines, so calling it twice over one step would book the same movement
 	 * twice.
 	 *
-	 * Closing distance on the active waypoint, minus the energy the step cost, plus a bonus for
-	 * arriving. There is deliberately no term for proximity to a hazard: shaping a bonus for being near
-	 * a fire would teach a policy to fly into one. Detecting hazards is what the observation and the
-	 * labelled dataset are for.
+	 * Closing distance on the episode goal, minus energy cost, with a one-off success bonus, a one-off
+	 * failure penalty, and a small penalty for entering an active hazard's safety radius.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Aero|RL")
 	float ComputeStepReward();
 
-	/** True when the episode ended from inside the environment: exhausted pack, or below the floor. */
+	/** True when the episode reached its goal or ended from an exhausted pack or crash. */
 	UFUNCTION(BlueprintPure, Category = "Aero|RL")
 	bool IsEpisodeTerminated() const;
 
@@ -407,6 +419,8 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Aero|RL")
 	float GetLastStepReward() const { return LastStepReward; }
+
+	float GetEpisodeGoalRadiusCm() const { return EpisodeGoalRadiusCm; }
 
 	/** Last known velocity, cm/s. Zero when stationary. */
 	UPROPERTY(BlueprintReadOnly, Category = "Aero|RL")
@@ -496,6 +510,14 @@ protected:
 	bool bRewardBatteryValid = false;
 
 	float LastStepReward = 0.0f;
+
+	FVector RLGoalLocation = FVector::ZeroVector;
+
+	int32 NextRLGoalIndex = 0;
+
+	bool bEpisodeGoalReached = false;
+
+	bool bEpisodeFailurePenalized = false;
 
 	/** Simulation instant the current episode began, seconds. */
 	double EpisodeStartSimSeconds = 0.0;

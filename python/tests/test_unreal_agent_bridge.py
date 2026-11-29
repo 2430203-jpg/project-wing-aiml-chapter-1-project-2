@@ -23,9 +23,11 @@ def _run_fake_unreal(bridge_directory, stopped):
                 "step": signature[1],
                 "state": 0,
                 "episode_seconds": float(signature[1]),
+                "goal_radius_cm": 500.0,
                 "pos": [1.0, 2.0, 3.0],
                 "vel": [0.0, 0.0, 0.0],
                 "yaw": 0.0,
+                "step_duration_seconds": 0.1,
                 "obs": [0.0] * 14,
                 "reward": 0.25,
                 "terminated": signature[1] == 2,
@@ -49,9 +51,11 @@ def test_unreal_bridge_exchanges_session_scoped_actions_and_observations(tmp_pat
     bridge = UnrealAgentBridge(tmp_path, timeout_seconds=1.0, poll_interval_seconds=0.005)
 
     try:
-        reset = bridge.reset()
+        reset = bridge.reset(seed=42)
+        assert json.loads(bridge.action_path.read_text(encoding="utf-8"))["scenario_seed"] == 42
         assert reset.step == 0
         assert reset.session == bridge.session
+        assert reset.step_duration_seconds == 0.1
 
         first = bridge.step(100.0, 0.0, 0.0, 10.0)
         assert first.step == 1
@@ -85,3 +89,9 @@ def test_unreal_bridge_rejects_unsafe_commands_before_writing(tmp_path):
     finally:
         stopped.set()
         peer.join(timeout=1.0)
+
+
+@pytest.mark.parametrize("seed", [-1, 2_147_483_648, True, 1.5])
+def test_unreal_bridge_rejects_invalid_scenario_seed(tmp_path, seed):
+    with pytest.raises(ValueError, match="scenario seed"):
+        UnrealAgentBridge(tmp_path).reset(seed=seed)

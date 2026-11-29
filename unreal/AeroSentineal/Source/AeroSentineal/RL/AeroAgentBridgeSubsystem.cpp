@@ -3,6 +3,7 @@
 #include "RL/AeroAgentBridgeSubsystem.h"
 
 #include "Core/AeroLog.h"
+#include "Core/AeroSimClockSubsystem.h"
 #include "Drone/AeroDronePawn.h"
 #include "Dom/JsonObject.h"
 #include "Engine/World.h"
@@ -53,6 +54,7 @@ void UAeroAgentBridgeSubsystem::Deinitialize()
 
 	if (AAeroDronePawn* Drone = CachedDrone.Get())
 	{
+		Drone->ClearFlightCommand();
 		Drone->SetExternalControlActive(false);
 	}
 
@@ -76,12 +78,21 @@ void UAeroAgentBridgeSubsystem::SetBridgeEnabled(bool bEnabled)
 
 	if (bEnabled)
 	{
+		if (!FMath::IsFinite(ActionDurationSeconds) ||
+			ActionDurationSeconds < 0.02f ||
+			ActionDurationSeconds > 5.0f)
+		{
+			UE_LOG(LogAeroSentinel, Warning,
+				TEXT("Agent bridge action duration %.3f s is outside 0.02-5.0 s; it will be clamped."),
+				ActionDurationSeconds);
+		}
 		IFileManager::Get().MakeDirectory(*BridgeDir(), true);
 
 		// A stale action from a previous session must not fire as the first step of this one.
 		LastActionStamp = 0;
 		StepIndex = 0;
 		SessionId.Reset();
+		bStepPending = false;
 
 		const float Interval = 1.0f / FMath::Max(PollHz, 1.0f);
 		World->GetTimerManager().SetTimer(PollTimer, this, &UAeroAgentBridgeSubsystem::PollBridge, Interval, true);
@@ -92,10 +103,12 @@ void UAeroAgentBridgeSubsystem::SetBridgeEnabled(bool bEnabled)
 	else
 	{
 		World->GetTimerManager().ClearTimer(PollTimer);
+		bStepPending = false;
 
 		// Hand the airframe back to its own mission rather than leaving it frozen under a dead policy.
 		if (AAeroDronePawn* Drone = CachedDrone.Get())
 		{
+			Drone->ClearFlightCommand();
 			Drone->SetExternalControlActive(false);
 		}
 
@@ -111,6 +124,14 @@ FString UAeroAgentBridgeSubsystem::GetActionFilePath() const
 FString UAeroAgentBridgeSubsystem::GetObservationFilePath() const
 {
 	return FPaths::Combine(BridgeDir(), ObservationFileName);
+}
+
+float UAeroAgentBridgeSubsystem::GetStepDurationSeconds(const AAeroDronePawn* Drone) const
+{
+	const float Duration = FMath::IsFinite(ActionDurationSeconds) ? ActionDurationSeconds : 0.1f;
+	const float LeaseSeconds = Drone ? FMath::Max(Drone->ExternalControlLeaseSeconds, 0.1f) : 2.0f;
+	const float LeaseSafeDuration = FMath::Max(LeaseSeconds - 0.05f, 0.02f);
+	return FMath::Min(FMath::Clamp(Duration, 0.02f, 5.0f), LeaseSafeDuration);
 }
 
 AAeroDronePawn* UAeroAgentBridgeSubsystem::ResolveDrone()
@@ -136,6 +157,28 @@ void UAeroAgentBridgeSubsystem::PollBridge()
 {
 	if (!bBridgeEnabled)
 	{
+		return;
+	}
+
+	if (bStepPending)
+	{
+		UWorld* World = GetWorld();
+		UAeroSimClockSubsystem* Clock = World ? World->GetSubsystem<UAeroSimClockSubsystem>() : nullptr;
+		if (!Clock)
+		{
+			bStepPending = false;
+			if (AAeroDronePawn* Drone = CachedDrone.Get())
+			{
+				Drone->ClearFlightCommand();
+				Drone->SetExternalControlActive(false);
+			}
+			UE_LOG(LogAeroSentinel, Error, TEXT("Agent bridge lost the simulation clock during a step."));
+			return;
+		}
+		if (Clock->GetSimulationSeconds() - StepStartSimulationSeconds >= GetStepDurationSeconds(CachedDrone.Get()))
+		{
+			CompletePendingStep();
+		}
 		return;
 	}
 
@@ -220,13 +263,32 @@ void UAeroAgentBridgeSubsystem::PollBridge()
 
 	if (bReset)
 	{
-		// ResetEpisode releases external control as part of returning the airframe to a fresh spawn,
-		// so the policy has to be handed the airframe again immediately afterwards.
-		Drone->ResetEpisode();
+		int32 ScenarioSeed = INDEX_NONE;
+		double RawScenarioSeed = 0.0;
+		if (Action->TryGetNumberField(TEXT("scenario_seed"), RawScenarioSeed))
+		{
+			if (!FMath::IsFinite(RawScenarioSeed) ||
+				RawScenarioSeed < 0.0 ||
+				RawScenarioSeed > static_cast<double>(MAX_int32) ||
+				static_cast<double>(static_cast<int32>(RawScenarioSeed)) != RawScenarioSeed)
+			{
+				UE_LOG(LogAeroSentinel, Warning, TEXT("Agent bridge rejected an invalid scenario_seed."));
+				return;
+			}
+			ScenarioSeed = static_cast<int32>(RawScenarioSeed);
+		}
+
+		Drone->ResetEpisodeWithScenarioSeed(ScenarioSeed);
 		Drone->SetExternalControlActive(true);
 		Drone->ClearFlightCommand();
 
-		UE_LOG(LogAeroSentinel, Log, TEXT("Agent bridge: episode reset at step %d."), RequestedStep);
+		UE_LOG(LogAeroSentinel, Log,
+			TEXT("Agent bridge: episode reset at step %d with scenario seed %d."),
+			RequestedStep, ScenarioSeed);
+		StepIndex = RequestedStep;
+		SessionId = RequestedSession;
+		LastActionStamp = StampTicks;
+		WriteObservation(StepIndex);
 	}
 	else
 	{
@@ -235,14 +297,41 @@ void UAeroAgentBridgeSubsystem::PollBridge()
 			FVector(static_cast<float>(Vx), static_cast<float>(Vy), static_cast<float>(Vz)),
 			static_cast<float>(YawRate));
 
-		// Exactly one reward per control step: it advances its own distance and energy baselines.
-		Drone->ComputeStepReward();
+		UWorld* World = GetWorld();
+		UAeroSimClockSubsystem* Clock = World ? World->GetSubsystem<UAeroSimClockSubsystem>() : nullptr;
+		if (!Clock)
+		{
+			UE_LOG(LogAeroSentinel, Error, TEXT("Agent bridge could not start a step without the simulation clock."));
+			Drone->ClearFlightCommand();
+			Drone->SetExternalControlActive(false);
+			return;
+		}
+		StepIndex = RequestedStep;
+		SessionId = RequestedSession;
+		LastActionStamp = StampTicks;
+		PendingStep = RequestedStep;
+		StepStartSimulationSeconds = Clock->GetSimulationSeconds();
+		bStepPending = true;
+	}
+}
+
+void UAeroAgentBridgeSubsystem::CompletePendingStep()
+{
+	AAeroDronePawn* Drone = CachedDrone.Get();
+	if (!Drone)
+	{
+		bStepPending = false;
+		UE_LOG(LogAeroSentinel, Error, TEXT("Agent bridge lost its drone during a pending step."));
+		return;
 	}
 
-	StepIndex = RequestedStep;
-	SessionId = RequestedSession;
-	LastActionStamp = StampTicks;
-	WriteObservation(StepIndex);
+	Drone->ComputeStepReward();
+	if (Drone->IsEpisodeTerminated() || Drone->IsEpisodeTruncated())
+	{
+		Drone->ClearFlightCommand();
+	}
+	bStepPending = false;
+	WriteObservation(PendingStep);
 }
 
 void UAeroAgentBridgeSubsystem::WriteObservation(int32 Step)
@@ -257,6 +346,7 @@ void UAeroAgentBridgeSubsystem::WriteObservation(int32 Step)
 	Root->SetStringField(TEXT("session"), SessionId);
 	Root->SetNumberField(TEXT("step"), Step);
 	Root->SetNumberField(TEXT("episode_seconds"), Drone->GetEpisodeSimSeconds());
+	Root->SetNumberField(TEXT("goal_radius_cm"), Drone->GetEpisodeGoalRadiusCm());
 	Root->SetNumberField(TEXT("state"), static_cast<int32>(Drone->GetDroneState()));
 
 	const FVector Location = Drone->GetActorLocation();
@@ -291,6 +381,7 @@ void UAeroAgentBridgeSubsystem::WriteObservation(int32 Step)
 	Root->SetArrayField(TEXT("obs"), Observation);
 
 	Root->SetNumberField(TEXT("reward"), Drone->GetLastStepReward());
+	Root->SetNumberField(TEXT("step_duration_seconds"), GetStepDurationSeconds(Drone));
 	Root->SetBoolField(TEXT("terminated"), Drone->IsEpisodeTerminated());
 	Root->SetBoolField(TEXT("truncated"), Drone->IsEpisodeTruncated());
 	Root->SetBoolField(TEXT("done"),
