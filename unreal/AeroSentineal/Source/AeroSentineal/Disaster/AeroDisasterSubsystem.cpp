@@ -200,6 +200,11 @@ void UAeroDisasterSubsystem::StartScenario(int32 Seed)
 		return;
 	}
 
+	if (ScenarioRunId.IsEmpty())
+	{
+		ScenarioRunId = FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	}
+
 	if (bScenarioRunning)
 	{
 		DestroyScenarioInstances(false);

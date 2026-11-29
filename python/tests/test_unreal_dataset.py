@@ -1,0 +1,238 @@
+import json
+from pathlib import Path
+
+import numpy as np
+import pytest
+from aerosentinel.intelligence.unreal_dataset import (
+    HAZARD_NAMES,
+    UnrealDatasetError,
+    build_training_windows,
+    load_unreal_dataset,
+    split_training_windows,
+)
+
+
+def _write_sensor(
+    root: Path,
+    seconds: int,
+    *,
+    run_id: str = "run-a",
+    seed: int = 7,
+    phase: str = "Idle",
+) -> None:
+    directory = root / "Rainfall" / "DRN-001" / run_id
+    directory.mkdir(parents=True, exist_ok=True)
+    record = {
+        "schema": "aero.sensor_record/1",
+        "drone_id": "DRN-001",
+        "scenario_run_id": run_id,
+        "scenario_seed": seed,
+        "sensor": "Rainfall",
+        "sample_index": seconds // 5,
+        "sim_seconds": seconds,
+        "region": {"region_id": "RiverFloodplain"},
+        "pose": {"engine_location_cm": {"x": 1000, "y": 2000, "z": 0}},
+        "rainfall": {
+            "rainfall_mm_per_hour_ground_truth": 70.0,
+            "rainfall_mm_per_hour_measured": 12.0 + seconds / 1000,
+            "dropout": False,
+        },
+        "ground_truth": {"disaster_type": "Flood" if phase != "Idle" else "None", "disaster_phase": phase},
+    }
+    (directory / f"rainfall_{seconds:04d}.json").write_text(json.dumps(record), encoding="utf-8")
+
+
+def _write_timeline(
+    root: Path,
+    *,
+    run_id: str = "run-a",
+    seed: int = 7,
+    end_seconds: int = 600,
+) -> None:
+    directory = root / "GroundTruth" / "DRN-001" / run_id
+    directory.mkdir(parents=True, exist_ok=True)
+    lines = []
+    for seconds in range(0, end_seconds + 1, 5):
+        lines.append(json.dumps({
+            "schema": "aero.disaster_timeline/1",
+            "scenario_run_id": run_id,
+            "scenario_seed": seed,
+            "sim_seconds": seconds,
+            "disaster_type": "Flood",
+            "disaster_phase": "Developing" if seconds >= 300 else "Idle",
+            "affected_radius_cm": 5000 if seconds >= 300 else 0,
+            "origin_cm": {"x": 1000, "y": 2000, "z": 0},
+        }))
+    (directory / "disaster_timeline.jsonl").write_text("\n".join(lines), encoding="utf-8")
+
+
+def test_loader_uses_measured_sensor_values_and_only_active_truth(tmp_path):
+    _write_sensor(tmp_path, 10)
+    dataset = load_unreal_dataset(tmp_path)
+
+    record = dataset.records[0]
+    assert record.features[0] == pytest.approx(12.01)
+    assert record.active_hazards == frozenset()
+    assert dataset.sensor_files_read == 1
+
+
+def test_legacy_seed_is_not_joined_to_a_shorter_unrelated_timeline(tmp_path):
+    _write_sensor(tmp_path, 1000)
+    _write_timeline(tmp_path)
+    record_path = next((tmp_path / "Rainfall").rglob("*.json"))
+    record = json.loads(record_path.read_text(encoding="utf-8"))
+    record.pop("scenario_run_id")
+    record.pop("scenario_seed")
+    record_path.write_text(json.dumps(record), encoding="utf-8")
+
+    dataset = load_unreal_dataset(tmp_path)
+
+    assert dataset.records[0].scenario_id == "run-a:unseeded"
+
+
+def test_unreal_timeline_builds_early_warning_windows_without_current_hazard_leakage(tmp_path):
+    for seconds in range(0, 601, 5):
+        _write_sensor(tmp_path, seconds, phase="Developing" if seconds >= 300 else "Idle")
+    _write_timeline(tmp_path)
+    dataset = load_unreal_dataset(tmp_path)
+
+    windows = build_training_windows(
+        dataset,
+        window_steps=4,
+        horizon_seconds=30,
+        max_gap_seconds=10,
+        max_staleness_seconds=10,
+    )
+
+    flood_index = HAZARD_NAMES.index("flood")
+    assert windows.features.shape[1:] == (4, 20)
+    assert windows.targets[:, flood_index].sum() > 0
+    assert np.all(windows.targets[:, HAZARD_NAMES.index("fire")] == 0)
+    assert np.all(windows.sample_times < 300)
+
+
+def test_loader_uses_local_ground_truth_after_timeline_coverage_ends(tmp_path):
+    for seconds in range(0, 601, 5):
+        _write_sensor(tmp_path, seconds, phase="Developing" if seconds >= 300 else "Idle")
+    _write_timeline(tmp_path, end_seconds=200)
+
+    windows = build_training_windows(
+        load_unreal_dataset(tmp_path),
+        window_steps=4,
+        horizon_seconds=30,
+        max_gap_seconds=10,
+        max_staleness_seconds=10,
+    )
+
+    assert windows.targets[:, HAZARD_NAMES.index("flood")].sum() > 0
+
+
+def test_scenario_split_keeps_seeds_disjoint():
+    from aerosentinel.intelligence.unreal_dataset import TrainingWindows
+
+    windows = TrainingWindows(
+        features=np.zeros((8, 2, 20), dtype=np.float32),
+        targets=np.zeros((8, 4), dtype=np.float32),
+        scenario_ids=("run-a:1",) * 4 + ("run-b:2",) * 4,
+        series_ids=("zone-a",) * 8,
+        sample_times=np.arange(8, dtype=np.float64),
+        input_start_times=np.arange(8, dtype=np.float64) - 1,
+        forecast_end_times=np.arange(8, dtype=np.float64) + 1,
+    )
+
+    train_indices, validation_indices, strategy = split_training_windows(windows, seed=3)
+
+    assert strategy == "scenario_seed"
+    assert set(windows.scenario_ids[i] for i in train_indices).isdisjoint(
+        windows.scenario_ids[i] for i in validation_indices
+    )
+
+
+def test_single_scenario_split_purges_overlapping_forecast_windows():
+    from aerosentinel.intelligence.unreal_dataset import TrainingWindows
+
+    sample_times = np.arange(30, dtype=np.float64)
+    windows = TrainingWindows(
+        features=np.zeros((30, 2, 20), dtype=np.float32),
+        targets=np.zeros((30, 4), dtype=np.float32),
+        scenario_ids=("run-a:7",) * 30,
+        series_ids=("run-a:7/Forest",) * 30,
+        sample_times=sample_times,
+        input_start_times=sample_times - 3,
+        forecast_end_times=sample_times + 5,
+    )
+
+    train_indices, validation_indices, strategy = split_training_windows(windows)
+
+    assert strategy == "chronological_purged"
+    assert windows.forecast_end_times[train_indices].max() < windows.input_start_times[validation_indices].min()
+
+
+def test_training_rejects_selected_hazards_without_positive_examples(tmp_path):
+    from aerosentinel.intelligence.train_risk import train_from_unreal
+
+    for seconds in range(0, 601, 5):
+        _write_sensor(tmp_path, seconds, phase="Developing" if seconds >= 300 else "Idle")
+    _write_timeline(tmp_path)
+
+    with pytest.raises(UnrealDatasetError, match="no positive examples for fire"):
+        train_from_unreal(
+            data=tmp_path,
+            output=tmp_path / "risk.pt",
+            window_steps=4,
+            horizon_seconds=30,
+            max_gap_seconds=10,
+            max_staleness_seconds=10,
+            hazards=("fire",),
+        )
+
+
+def test_training_writes_loadable_checkpoint_when_torch_is_available(tmp_path):
+    pytest.importorskip("torch")
+    from aerosentinel.intelligence.risk_lstm import load_predictor
+    from aerosentinel.intelligence.train_risk import train_from_unreal
+
+    for run_id, seed in (("run-a", 7), ("run-b", 8)):
+        for seconds in range(0, 301, 5):
+            phase = "Developing" if seconds >= 120 else "Idle"
+            _write_sensor(tmp_path, seconds, run_id=run_id, seed=seed, phase=phase)
+        _write_timeline(tmp_path, run_id=run_id, seed=seed)
+
+    checkpoint = tmp_path / "risk.pt"
+    result = train_from_unreal(
+        data=tmp_path,
+        output=checkpoint,
+        window_steps=4,
+        horizon_seconds=30,
+        max_gap_seconds=10,
+        max_staleness_seconds=10,
+        hazards=("flood",),
+        epochs=2,
+        batch_size=8,
+        hidden_size=4,
+        layers=1,
+        seed=3,
+    )
+
+    predictor = load_predictor(checkpoint)
+    sample_window = build_training_windows(
+        load_unreal_dataset(tmp_path),
+        window_steps=4,
+        horizon_seconds=30,
+        max_gap_seconds=10,
+        max_staleness_seconds=10,
+    ).features[0]
+    probabilities = predictor.predict_proba(sample_window)
+    assert checkpoint.is_file()
+    assert Path(result["metrics"]).is_file()
+    assert set(probabilities) == {"flood"}
+    assert 0.0 <= probabilities["flood"] <= 1.0
+
+
+def test_loader_reports_invalid_sensor_json(tmp_path):
+    directory = tmp_path / "Rainfall" / "DRN-001" / "run-a"
+    directory.mkdir(parents=True)
+    (directory / "broken.json").write_text("{", encoding="utf-8")
+
+    with pytest.raises(UnrealDatasetError, match="broken.json"):
+        load_unreal_dataset(tmp_path)

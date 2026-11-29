@@ -99,6 +99,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Aero|Disaster")
 	double GetScenarioStartSimSeconds() const { return ScenarioStartSimSeconds; }
 
+	/** Unique id shared by every scenario episode captured during this Unreal play session. */
+	UFUNCTION(BlueprintPure, Category = "Aero|Disaster")
+	FString GetScenarioRunId() const { return ScenarioRunId; }
+
 	UFUNCTION(BlueprintPure, Category = "Aero|Disaster")
 	int32 GetScenarioSeed() const { return ScenarioSeed; }
 
@@ -146,6 +150,9 @@ private:
 
 	UPROPERTY()
 	int32 ScenarioSeed = 0;
+
+	UPROPERTY()
+	FString ScenarioRunId;
 
 	UPROPERTY()
 	double ScenarioStartSimSeconds = 0.0;

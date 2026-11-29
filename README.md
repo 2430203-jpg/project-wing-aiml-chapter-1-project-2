@@ -186,7 +186,7 @@ docker compose up
 | [`dashboard/`](dashboard/) | Dashboard scaffold |
 | [`integration/`](integration/) | End-to-end tests |
 
-See [`docs/architecture.md`](docs/architecture.md), [`docs/contracts.md`](docs/contracts.md), and [`docs/modules.md`](docs/modules.md) for more detail. Ownership and review responsibilities are documented in [`OWNERS.md`](OWNERS.md).
+See [`docs/architecture.md`](docs/architecture.md), [`docs/contracts.md`](docs/contracts.md), [`docs/modules.md`](docs/modules.md), and [`docs/ml-training.md`](docs/ml-training.md) for more detail. Ownership and review responsibilities are documented in [`OWNERS.md`](OWNERS.md).
 
 ## Working Principles
 
