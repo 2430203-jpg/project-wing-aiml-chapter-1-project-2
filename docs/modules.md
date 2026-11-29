@@ -20,7 +20,7 @@ Status: `skeleton` = interface + baseline exists; `todo` = scaffold only.
 | D1 | Detection | `perception/detection.py`, `train_yolo.py` | threshold + YOLO wrapper | Dataset from Unreal, training, eval |
 | D2 | Measurement | `perception/measurement.py` | water depth plus fire, landslide, smoke and crack readings | Segmentation-based area/depth |
 | D3 | Trend & anomaly | `intelligence/trend.py` | z-score, CUSUM, IsolationForest | Per-zone pipelines over history |
-| D4 | Risk predictor | `intelligence/risk.py`, `risk_lstm.py` | baseline + LSTM skeleton | Train on B2 data, add XGBoost, calibration |
+| D4 | Risk predictor | `intelligence/risk.py`, `risk_lstm.py`, `intelligence/train_risk.py` | baseline + Unreal-trained multi-hazard LSTM pipeline | Calibration, XGBoost comparison, real-world validation |
 | D5 | Alert engine | `intelligence/alerts.py` | dedupe + escalate | De-escalation/resolve rules, notification hooks |
 | E1 | Dashboard | `dashboard/` | React map, live alerts, risk heatmap, region selector | Drone marker and historical timeline |
 | E2 | Integration/QA | `integration/`, CI, compose | e2e smoke test | Unreal e2e job, metrics, demo scripts |

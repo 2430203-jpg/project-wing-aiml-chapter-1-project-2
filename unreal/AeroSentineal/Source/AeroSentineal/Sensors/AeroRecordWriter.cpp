@@ -82,8 +82,15 @@ namespace AeroRecord
 		const FString SensorName = Sensor ? Sensor->SensorName : TEXT("Sensor");
 		const FString DroneId = Settings ? Settings->DroneId : TEXT("DRN-001");
 		const FString Root = Settings ? Settings->GetAbsoluteDatasetRoot() : FPaths::ProjectDir();
+		const UWorld* World = Sensor ? Sensor->GetWorld() : nullptr;
+		const UAeroDisasterSubsystem* Disasters = World
+			? World->GetSubsystem<UAeroDisasterSubsystem>()
+			: nullptr;
+		const FString RunId = Disasters && !Disasters->GetScenarioRunId().IsEmpty()
+			? Disasters->GetScenarioRunId()
+			: TEXT("unscoped");
 
-		return FPaths::Combine(Root, SensorName, DroneId);
+		return FPaths::Combine(FPaths::Combine(Root, SensorName, DroneId), RunId);
 	}
 
 	FString BuildBaseFileName(const UAeroSensorComponent* Sensor)
@@ -121,6 +128,18 @@ namespace AeroRecord
 		Root->SetStringField(TEXT("sensor"), Sensor ? Sensor->SensorName : TEXT("Unknown"));
 		Root->SetNumberField(TEXT("sample_index"), Sensor ? Sensor->SampleCount : -1);
 		Root->SetNumberField(TEXT("sim_seconds"), SimulationSeconds);
+		const UAeroDisasterSubsystem* Disasters = World
+			? World->GetSubsystem<UAeroDisasterSubsystem>()
+			: nullptr;
+		Root->SetStringField(
+			TEXT("scenario_run_id"),
+			Disasters && !Disasters->GetScenarioRunId().IsEmpty()
+				? Disasters->GetScenarioRunId()
+				: TEXT("unscoped"));
+		if (Disasters)
+		{
+			Root->SetNumberField(TEXT("scenario_seed"), Disasters->GetScenarioSeed());
+		}
 
 		FString UtcIso;
 		if (World)
