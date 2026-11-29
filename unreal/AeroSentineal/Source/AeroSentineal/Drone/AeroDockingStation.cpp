@@ -14,6 +14,12 @@ AAeroDockingStation::AAeroDockingStation()
 {
 	PrimaryActorTick.bCanEverTick = false;
 
+	// The dock is the mission's fixed landmark: the airframe spawns on it, launches from it and
+	// returns to it, and the mission never runs without it. Spatially loaded, its World Partition
+	// cell only streams in when the viewport happens to look at it, so the pad is missing from the
+	// world the drone is flying over.
+	bIsSpatiallyLoaded = false;
+
 	Pad = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Pad"));
 	SetRootComponent(Pad);
 	Pad->SetMobility(EComponentMobility::Static);
@@ -22,8 +28,18 @@ AAeroDockingStation::AAeroDockingStation()
 	Pad->SetCastShadow(false);
 
 	// Engine content is referenced, never duplicated: a unit cube scaled to PadExtent.
+	// The authored helipad below is preferred when it exists; the cube stays as the fallback so a
+	// fresh clone of the project still has a visible, correctly sized deck.
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> HelipadFinder(
+		TEXT("/Game/AeroSentinel/World/Imported/SM_AeroDockingStation.SM_AeroDockingStation"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeFinder(TEXT("/Engine/BasicShapes/Cube.Cube"));
-	if (CubeFinder.Succeeded())
+
+	if (HelipadFinder.Succeeded())
+	{
+		Pad->SetStaticMesh(HelipadFinder.Object);
+		bPadUsesImportedMesh = true;
+	}
+	else if (CubeFinder.Succeeded())
 	{
 		Pad->SetStaticMesh(CubeFinder.Object);
 	}
@@ -34,13 +50,54 @@ AAeroDockingStation::AAeroDockingStation()
 void AAeroDockingStation::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
+	ApplyAuthoredPadMesh();
 	ApplyPadScale();
+}
+
+void AAeroDockingStation::ApplyAuthoredPadMesh()
+{
+	if (!Pad)
+	{
+		return;
+	}
+
+	// Loaded by path rather than through the constructor: a ConstructorHelpers finder may only run
+	// inside a constructor, and the level instance has to be corrected after it has been loaded.
+	UStaticMesh* Helipad = LoadObject<UStaticMesh>(nullptr,
+		TEXT("/Game/AeroSentinel/World/Imported/SM_AeroDockingStation.SM_AeroDockingStation"));
+	if (!Helipad)
+	{
+		return;
+	}
+
+	if (Pad->GetStaticMesh() != Helipad)
+	{
+		Pad->SetStaticMesh(Helipad);
+	}
+
+	bPadUsesImportedMesh = true;
 }
 
 void AAeroDockingStation::ApplyPadScale()
 {
 	if (!Pad)
 	{
+		return;
+	}
+
+	// Decided from the mesh actually on the component, not from bPadUsesImportedMesh: that flag is
+	// a plain member, so it is not serialised with the actor and comes back false on every load,
+	// which let a stale cube scale (6, 6, 0.4) survive on the level instance and stretch the pad.
+	const UStaticMesh* PadMesh = Pad->GetStaticMesh();
+	const bool bAuthoredHelipad = PadMesh != nullptr && PadMesh->GetPathName().StartsWith(
+		TEXT("/Game/AeroSentinel/World/Imported/SM_AeroDockingStation"));
+
+	bPadUsesImportedMesh = bAuthoredHelipad;
+
+	// The authored helipad is modelled at real size (600 x 600 cm deck, deck top at +PadExtent.Z).
+	if (bAuthoredHelipad)
+	{
+		Pad->SetRelativeScale3D(FVector::OneVector);
 		return;
 	}
 
@@ -54,6 +111,9 @@ void AAeroDockingStation::ApplyPadScale()
 void AAeroDockingStation::BeginPlay()
 {
 	Super::BeginPlay();
+
+	ApplyAuthoredPadMesh();
+	ApplyPadScale();
 
 	if (bSpawnDroneOnBeginPlay && !DockedDrone)
 	{

@@ -30,6 +30,12 @@ AAeroDronePawn::AAeroDronePawn()
 {
 	PrimaryActorTick.bCanEverTick = true;
 
+	// The airframe is a possessed pawn that flies far outside the cell it was authored in.
+	// Left spatially loaded, World Partition streams its cell out mid-flight and takes the
+	// pawn with it: the player loses its view target (the HUD falls back to "NO AIRFRAME",
+	// the chase camera freezes on a stale rotation) and the mission stops dead.
+	bIsSpatiallyLoaded = false;
+
 	Body = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Body"));
 	SetRootComponent(Body);
 	Body->SetMobility(EComponentMobility::Movable);
@@ -101,6 +107,11 @@ void AAeroDronePawn::BeginPlay()
 
 	ApplyCameraMount();
 
+	// A placed actor can carry pitch and roll from however it was dropped into the level. The
+	// airframe never banks, and an inherited roll of 180 renders the whole chase view upside down
+	// while the inherited pitch stacks on top of the camera's own framing.
+	SnapUpright();
+
 	ShowHUD();
 
 	if (Battery)
@@ -118,7 +129,9 @@ void AAeroDronePawn::BeginPlay()
 		BuildDefaultPatrolLoop();
 	}
 
-	SetDroneState(EAeroDroneState::Docked);
+	// Deliberately no SetDroneState(Docked) here: the docking station launches the airframe from its
+	// own BeginPlay, which can run before this one, and forcing the state back would silently cancel
+	// that launch. DroneState already defaults to Docked.
 
 	UE_LOG(LogAeroSentinel, Log, TEXT("Drone %s docked at home %s, %d patrol points, cruise altitude %.0f cm"),
 		*GetName(), *HomeLocation.ToCompactString(), PatrolPoints.Num(), CruiseAltitude);
@@ -192,12 +205,30 @@ void AAeroDronePawn::Tick(float DeltaSeconds)
 			break;
 		}
 
+		// A mission is a lap of the patrol area and a return, not an endless circuit. The ground truth
+		// timeline, the recharge cycle and the docking state all assume the airframe comes back.
+		const bool bOutOfPatrolTime = MaxPatrolSeconds > 0.0f && StateElapsed >= MaxPatrolSeconds;
+		if (bOutOfPatrolTime || PatrolLapsCompleted >= PatrolLapsBeforeReturn)
+		{
+			UE_LOG(LogAeroSentinel, Log,
+				TEXT("Drone %s broke off patrol after %d lap(s) / %.0f s: returning to dock"),
+				*GetName(), PatrolLapsCompleted, StateElapsed);
+			SetDroneState(EAeroDroneState::Returning);
+			break;
+		}
+
 		const FVector Target = PatrolPoints[PatrolIndex];
 		MoveTowards(Target, CruiseSpeed, DeltaSeconds);
 
 		if (FVector::Dist(GetActorLocation(), Target) <= ArrivalRadius)
 		{
 			PatrolIndex = (PatrolIndex + 1) % PatrolPoints.Num();
+
+			// Wrapping back to the first waypoint is what closes one lap of the patrol area.
+			if (PatrolIndex == 0)
+			{
+				++PatrolLapsCompleted;
+			}
 		}
 		break;
 	}
@@ -588,6 +619,7 @@ void AAeroDronePawn::ResetEpisode()
 	SetActorRotation(FRotator::ZeroRotator);
 
 	PatrolIndex = 0;
+	PatrolLapsCompleted = 0;
 	DwellRemaining = 0.0f;
 	StateElapsed = 0.0f;
 	DroneState = EAeroDroneState::Docked;
@@ -711,6 +743,15 @@ void AAeroDronePawn::SetDroneState(EAeroDroneState NewState)
 	DroneState = NewState;
 	StateElapsed = 0.0f;
 
+	// Every launch begins a fresh mission: first waypoint, no laps flown, and upright. The airframe
+	// sits in the level by hand and can carry an arbitrary rotation on the placed actor.
+	if (NewState == EAeroDroneState::TakingOff)
+	{
+		PatrolIndex = 0;
+		PatrolLapsCompleted = 0;
+		SnapUpright();
+	}
+
 	UE_LOG(LogAeroSentinel, Log, TEXT("Drone %s: %s -> %s"),
 		*GetName(),
 		*UEnum::GetValueAsString(Previous),
@@ -761,6 +802,19 @@ void AAeroDronePawn::MoveTowards(const FVector& Target, float Speed, float Delta
 	if (FVector::DistSquared2D(GetActorLocation(), Target) > 1.0f)
 	{
 		FaceTowards(Target, DeltaSeconds);
+	}
+}
+
+void AAeroDronePawn::SnapUpright()
+{
+	const FRotator Current = GetActorRotation();
+
+	if (!FMath::IsNearlyZero(Current.Pitch) || !FMath::IsNearlyZero(Current.Roll))
+	{
+		UE_LOG(LogAeroSentinel, Log, TEXT("Drone %s snapped upright from pitch %.1f roll %.1f"),
+			*GetName(), Current.Pitch, Current.Roll);
+
+		SetActorRotation(FRotator(0.0f, Current.Yaw, 0.0f));
 	}
 }
 

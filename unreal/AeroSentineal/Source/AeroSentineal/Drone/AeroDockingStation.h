@@ -64,4 +64,16 @@ public:
 protected:
 	/** Keep the pad mesh scaled to PadExtent when the value is edited in the level. */
 	void ApplyPadScale();
+
+	/**
+	 * Put the authored helipad mesh on the Pad component, overriding any mesh a level instance
+	 * happened to save. Runs outside the constructor so the asset can be loaded normally.
+	 */
+	void ApplyAuthoredPadMesh();
+
+	/**
+	 * True when Pad carries the authored helipad mesh instead of the unit-cube fallback. The authored
+	 * mesh is modelled at final size with the deck top at +PadExtent.Z, so scaling it would shrink it.
+	 */
+	bool bPadUsesImportedMesh = false;
 };

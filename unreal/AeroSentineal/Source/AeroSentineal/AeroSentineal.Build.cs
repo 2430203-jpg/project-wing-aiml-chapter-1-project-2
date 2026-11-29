@@ -28,12 +28,14 @@ public class AeroSentineal : ModuleRules
 			// DeveloperSettings: UAeroSimSettings project-settings surface.
 			// Json/JsonUtilities: dataset records. ImageWrapper: PNG encode for captured frames.
 			// UMG/Slate/SlateCore: developer HUD. RenderCore: scene-capture render targets.
+			// Niagara: the weather director spawns and drives rain, mist and cloud systems.
 			PrivateDependencyModuleNames.AddRange(new string[] {
 				"DeveloperSettings",
 				"Json",
 				"JsonUtilities",
 				"ImageWrapper",
 				"RenderCore",
+				"Niagara",
 				"UMG",
 				"Slate",
 				"SlateCore"

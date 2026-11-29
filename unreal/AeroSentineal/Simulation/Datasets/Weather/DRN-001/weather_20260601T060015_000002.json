@@ -3,27 +3,27 @@
 	"drone_id": "DRN-001",
 	"sensor": "Weather",
 	"sample_index": 2,
-	"sim_seconds": 15.007838703691959,
-	"utc_iso": "2026-06-01T06:00:15.007Z",
+	"sim_seconds": 15.009988889098167,
+	"utc_iso": "2026-06-01T06:00:15.009Z",
 	"pose":
 	{
 		"engine_location_cm":
 		{
 			"x": 38000,
 			"y": 130000,
-			"z": 9756.5893016535756
+			"z": 11787.360934651044
 		},
 		"engine_rotation_deg":
 		{
-			"pitch": -44.999999999999964,
+			"pitch": 0,
 			"yaw": 180,
-			"roll": 180
+			"roll": -0
 		},
 		"wgs84":
 		{
 			"latitude": 46.469458643852363,
 			"longitude": 6.9145007087989585,
-			"altitude_m": 477.56589301653577
+			"altitude_m": 497.87360934651042
 		}
 	},
 	"region":
@@ -35,8 +35,8 @@
 	"vehicle":
 	{
 		"state": "Ascending",
-		"battery_fraction": 0.99263876676559448,
-		"battery_wh": 98.271240234375
+		"battery_fraction": 0.9889259934425354,
+		"battery_wh": 97.903671264648438
 	},
 	"ground_truth":
 	{

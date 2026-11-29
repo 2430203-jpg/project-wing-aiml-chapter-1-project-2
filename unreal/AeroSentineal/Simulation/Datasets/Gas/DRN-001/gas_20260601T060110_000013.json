@@ -3,27 +3,27 @@
 	"drone_id": "DRN-001",
 	"sensor": "Gas",
 	"sample_index": 13,
-	"sim_seconds": 70.041447173804045,
-	"utc_iso": "2026-06-01T06:01:10.041Z",
+	"sim_seconds": 70.002914387732744,
+	"utc_iso": "2026-06-01T06:01:10.002Z",
 	"pose":
 	{
 		"engine_location_cm":
 		{
-			"x": 60812.613528876573,
-			"y": 130000,
-			"z": 18458.984405699404
+			"x": 67878.305735556045,
+			"y": 146935.28154152981,
+			"z": 18527.135218559546
 		},
 		"engine_rotation_deg":
 		{
 			"pitch": 0,
-			"yaw": 0,
+			"yaw": 89.466323852539062,
 			"roll": -0
 		},
 		"wgs84":
 		{
-			"latitude": 46.46935699044829,
-			"longitude": 6.9174651239516614,
-			"altitude_m": 564.58984405699402
+			"latitude": 46.467804949897591,
+			"longitude": 6.9182740006695411,
+			"altitude_m": 565.27135218559545
 		}
 	},
 	"region":
@@ -35,8 +35,8 @@
 	"vehicle":
 	{
 		"state": "Patrolling",
-		"battery_fraction": 0.96701043844223022,
-		"battery_wh": 95.734031677246094
+		"battery_fraction": 0.95643001794815063,
+		"battery_wh": 94.686569213867188
 	},
 	"ground_truth":
 	{
@@ -47,9 +47,9 @@
 	{
 		"dropout": false,
 		"co2_ppm_ground_truth": 420,
-		"co2_ppm_measured": 425.629638671875,
+		"co2_ppm_measured": 438.1044921875,
 		"pm25_ug_per_m3_ground_truth": 8,
-		"pm25_ug_per_m3_measured": 7.4120669364929199,
+		"pm25_ug_per_m3_measured": 10.412387847900391,
 		"co2_bias_ppm": 6,
 		"co2_sigma_ppm": 12,
 		"pm25_bias_ug_per_m3": 0.5,

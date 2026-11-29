@@ -3,27 +3,27 @@
 	"drone_id": "DRN-001",
 	"sensor": "Gas",
 	"sample_index": 0,
-	"sim_seconds": 5.0146705992519855,
-	"utc_iso": "2026-06-01T06:00:05.014Z",
+	"sim_seconds": 5.01257049664855,
+	"utc_iso": "2026-06-01T06:00:05.012Z",
 	"pose":
 	{
 		"engine_location_cm":
 		{
 			"x": 38000,
 			"y": 130000,
-			"z": 6528.3386468887329
+			"z": 7788.3935685256047
 		},
 		"engine_rotation_deg":
 		{
-			"pitch": -44.999999999999964,
+			"pitch": 0,
 			"yaw": 180,
-			"roll": 180
+			"roll": -0
 		},
 		"wgs84":
 		{
 			"latitude": 46.469458643852363,
 			"longitude": 6.9145007087989585,
-			"altitude_m": 445.28338646888733
+			"altitude_m": 457.88393568525606
 		}
 	},
 	"region":
@@ -34,9 +34,9 @@
 	},
 	"vehicle":
 	{
-		"state": "TakingOff",
-		"battery_fraction": 0.99993914365768433,
-		"battery_wh": 98.993972778320312
+		"state": "Ascending",
+		"battery_fraction": 0.99622905254364014,
+		"battery_wh": 98.626678466796875
 	},
 	"ground_truth":
 	{

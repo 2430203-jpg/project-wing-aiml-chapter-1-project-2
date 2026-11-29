@@ -93,12 +93,16 @@ protected:
 	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<USlider> Sld_CloudCover;
 	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<USlider> Sld_Fov;
 
+	/** Pack state of charge, 0-1. An environment parameter, not a weather one. */
+	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<USlider> Sld_Battery;
+
 	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UTextBlock> Txt_WindVal;
 	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UTextBlock> Txt_TemperatureVal;
 	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UTextBlock> Txt_PrecipitationVal;
 	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UTextBlock> Txt_VisibilityVal;
 	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UTextBlock> Txt_CloudCoverVal;
 	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UTextBlock> Txt_FovVal;
+	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UTextBlock> Txt_BatteryVal;
 
 	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UButton> Btn_Camera;
 	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UButton> Btn_ResetEpisode;
@@ -123,6 +127,7 @@ protected:
 	UFUNCTION() void HandleVisibilityChanged(float Value);
 	UFUNCTION() void HandleCloudCoverChanged(float Value);
 	UFUNCTION() void HandleFovChanged(float Value);
+	UFUNCTION() void HandleBatteryChanged(float Value);
 
 private:
 	/** Re-resolve the systems this HUD reads. Cheap, and tolerant of a travelling possession. */

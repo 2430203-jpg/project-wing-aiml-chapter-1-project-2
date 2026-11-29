@@ -4,6 +4,8 @@
 
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "NiagaraComponent.h"
+#include "NiagaraSystem.h"
 #include "UObject/ConstructorHelpers.h"
 
 AAeroLandslideActor::AAeroLandslideActor()
@@ -32,6 +34,19 @@ AAeroLandslideActor::AAeroLandslideActor()
 	{
 		DebrisMass->SetStaticMesh(CubeFinder.Object);
 	}
+
+	// The tumbling debris and dust that make the slide read as an event rather than a growing box.
+	DebrisFX = CreateDefaultSubobject<UNiagaraComponent>(TEXT("DebrisFX"));
+	DebrisFX->SetupAttachment(SceneRoot);
+	DebrisFX->SetMobility(EComponentMobility::Movable);
+	DebrisFX->bAutoActivate = false;
+
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> DebrisSystemFinder(
+		TEXT("/Game/AeroSentinel/VFX/NS_AeroLandslideDebris.NS_AeroLandslideDebris"));
+	if (DebrisSystemFinder.Succeeded())
+	{
+		DebrisFX->SetAsset(DebrisSystemFinder.Object);
+	}
 }
 
 FVector AAeroLandslideActor::GetDebrisFrontLocation() const
@@ -58,6 +73,11 @@ void AAeroLandslideActor::ApplyDisasterState()
 
 	if (!bVisible)
 	{
+		if (DebrisFX != nullptr && DebrisFX->IsActive())
+		{
+			DebrisFX->Deactivate();
+		}
+
 		return;
 	}
 
@@ -69,6 +89,28 @@ void AAeroLandslideActor::ApplyDisasterState()
 
 	const FVector Front = GetDebrisFrontLocation();
 	DebrisMass->SetWorldLocation(Front + FVector(0.0f, 0.0f, DebrisHeightCm * 0.5f));
+
+	if (DebrisFX != nullptr)
+	{
+		// The cascade is authored on a 5000 cm footprint pointing along local +X, so the actor's
+		// reach scales it and the downslope direction orients it.
+		const float CascadeScale = FMath::Max(AffectedRadiusCm, 250.0f) * 2.0f / 5000.0f;
+		DebrisFX->SetWorldLocation(Front);
+		DebrisFX->SetWorldRotation(FRotator(0.0f, SlideDirection.GetSafeNormal().Rotation().Yaw, 0.0f));
+		DebrisFX->SetWorldScale3D(FVector(CascadeScale, CascadeScale, 1.0f));
+
+		if (!DebrisFX->IsActive())
+		{
+			DebrisFXSeverity = -1.0f;
+			DebrisFX->Activate(true);
+		}
+
+		if (!FMath::IsNearlyEqual(SeverityFraction, DebrisFXSeverity, 0.01f))
+		{
+			DebrisFXSeverity = SeverityFraction;
+			DebrisFX->SetFloatParameter(TEXT("Severity"), SeverityFraction);
+		}
+	}
 }
 
 FAeroEnvironmentalDelta AAeroLandslideActor::GetEnvironmentalDeltaAt(const FVector& WorldLocation) const

@@ -130,6 +130,18 @@ public:
 	float PatrolRadius = 30000.0f;
 
 	/**
+	 * Patrol laps to fly before breaking off to the dock. One lap visits every waypoint once and then
+	 * returns, which is the deployment cycle the ground truth timeline assumes: the airframe has to
+	 * come back, land and recharge rather than orbit the area forever.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aero|Patrol")
+	int32 PatrolLapsBeforeReturn = 1;
+
+	/** Hard ceiling on time spent patrolling before the return leg, sim seconds. 0 disables it. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aero|Patrol")
+	float MaxPatrolSeconds = 240.0f;
+
+	/**
 	 * Gimbal mount relative to the airframe root, cm. Sits under the nose: the rotor disc reaches
 	 * roughly 43 cm out and 28 cm up, so a mount inside that envelope puts the airframe itself in
 	 * every captured frame. Kept below the disc and forward of the body centre.
@@ -440,11 +452,21 @@ protected:
 	/** Build a square patrol loop around HomeLocation at PatrolRadius. */
 	void BuildDefaultPatrolLoop();
 
+	/**
+	 * Drop any pitch or roll carried by the placed actor or the dock it launched from. The airframe
+	 * never banks, so an authored tilt is wrong twice over: roll 180 renders the whole chase view
+	 * upside down, and pitch is added on top of the camera's own framing.
+	 */
+	void SnapUpright();
+
 	FVector HomeLocation = FVector::ZeroVector;
 
 	FVector InvestigateLocation = FVector::ZeroVector;
 
 	int32 PatrolIndex = 0;
+
+	/** Completed laps of the patrol area in the current mission. Reset on launch and on episode reset. */
+	int32 PatrolLapsCompleted = 0;
 
 	float StateElapsed = 0.0f;
 

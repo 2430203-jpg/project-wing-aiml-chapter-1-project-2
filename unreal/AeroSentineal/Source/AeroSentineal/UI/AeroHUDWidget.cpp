@@ -126,6 +126,13 @@ void UAeroHUDWidget::NativeConstruct()
 		Sld_Fov->SetMaxValue(130.0f);
 	}
 
+	if (Sld_Battery)
+	{
+		Sld_Battery->SetMinValue(0.0f);
+		Sld_Battery->SetMaxValue(1.0f);
+		Sld_Battery->SetStepSize(0.01f);
+	}
+
 	if (Btn_Clear)        { Btn_Clear->OnClicked.AddDynamic(this, &UAeroHUDWidget::HandlePresetClear); }
 	if (Btn_PartlyCloudy) { Btn_PartlyCloudy->OnClicked.AddDynamic(this, &UAeroHUDWidget::HandlePresetPartlyCloudy); }
 	if (Btn_Overcast)     { Btn_Overcast->OnClicked.AddDynamic(this, &UAeroHUDWidget::HandlePresetOvercast); }
@@ -142,6 +149,7 @@ void UAeroHUDWidget::NativeConstruct()
 	if (Sld_Visibility)    { Sld_Visibility->OnValueChanged.AddDynamic(this, &UAeroHUDWidget::HandleVisibilityChanged); }
 	if (Sld_CloudCover)    { Sld_CloudCover->OnValueChanged.AddDynamic(this, &UAeroHUDWidget::HandleCloudCoverChanged); }
 	if (Sld_Fov)           { Sld_Fov->OnValueChanged.AddDynamic(this, &UAeroHUDWidget::HandleFovChanged); }
+	if (Sld_Battery)       { Sld_Battery->OnValueChanged.AddDynamic(this, &UAeroHUDWidget::HandleBatteryChanged); }
 
 	// The airframe flies itself, so nothing else needs the pointer. Showing it lets the weather
 	// surface and the sliders be operated while the simulation keeps running.
@@ -491,6 +499,24 @@ void UAeroHUDWidget::RefreshControls()
 	if (Txt_VisibilityVal)    { Txt_VisibilityVal->SetText(Num(Sld_Visibility ? Sld_Visibility->GetValue() : State.VisibilityMeters, 0, TEXT(""))); }
 	if (Txt_CloudCoverVal)    { Txt_CloudCoverVal->SetText(Num((Sld_CloudCover ? Sld_CloudCover->GetValue() : State.CloudCoverage) * 100.0f, 0, TEXT("%"))); }
 
+	// The pack is part of the environment, so it belongs on the same manual surface as the
+	// atmosphere: a run can start an episode on a nearly flat pack to force the return decision.
+	if (Sld_Battery)
+	{
+		if (const AAeroDronePawn* Drone = CachedDrone.Get())
+		{
+			if (const UAeroBatteryComponent* Pack = Drone->GetBattery())
+			{
+				SyncSlider(Sld_Battery, Pack->GetStateOfChargeFraction());
+			}
+		}
+	}
+
+	if (Txt_BatteryVal && Sld_Battery)
+	{
+		Txt_BatteryVal->SetText(Num(Sld_Battery->GetValue() * 100.0f, 0, TEXT("%")));
+	}
+
 	if (Sld_Fov)
 	{
 		if (const AAeroDronePawn* Drone = CachedDrone.Get())
@@ -626,6 +652,30 @@ void UAeroHUDWidget::HandleCloudCoverChanged(float Value)
 		Weather->SetManualWeatherActive(true);
 		Weather->SetCloudCoverage(Value);
 	}
+}
+
+void UAeroHUDWidget::HandleBatteryChanged(float Value)
+{
+	if (bSyncingControlWidgets)
+	{
+		return;
+	}
+
+	AAeroDronePawn* Drone = CachedDrone.Get();
+	if (!Drone)
+	{
+		return;
+	}
+
+	UAeroBatteryComponent* Pack = Drone->GetBattery();
+	if (!Pack)
+	{
+		return;
+	}
+
+	// Writing the pack directly moves the state of charge the energy model integrates from, so the
+	// next tick's drain, the reserve return and the recharge all follow this value.
+	Pack->SetStateOfChargeFraction(FMath::Clamp(Value, 0.0f, 1.0f));
 }
 
 void UAeroHUDWidget::HandleFovChanged(float Value)

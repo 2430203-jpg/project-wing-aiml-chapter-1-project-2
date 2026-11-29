@@ -64,3 +64,23 @@ def test_full_pipeline_raises_verified_flood_alert():
     client = TestClient(create_app(repo))
     body = client.get("/regions/region-001/alerts").json()
     assert body[0]["hazard"] == "flood" and body[0]["severity"] in {s.value for s in Severity}
+
+
+def test_api_accepts_observations_and_returns_history():
+    clock, zones, drone, repo, sched = build()
+    result = sched.run_patrol()
+    client = TestClient(create_app(repo))
+
+    body = client.post(
+        "/observations",
+        json=[o.model_dump(mode="json") for o in result.observations],
+    ).json()
+    assert body["accepted"] == len(result.observations)
+    assert body["rejected"] == []
+
+    history = client.get(
+        "/regions/region-001/observations",
+        params={"zone_id": result.observations[0].zone_id},
+    )
+    assert history.status_code == 200
+    assert history.json()
