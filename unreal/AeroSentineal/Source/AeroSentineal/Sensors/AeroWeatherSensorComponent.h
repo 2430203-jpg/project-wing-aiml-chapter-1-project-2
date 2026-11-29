@@ -51,8 +51,18 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Aero|Sensor")
 	float GetLastMeasuredTemperatureC() const { return LastMeasuredTemperatureC; }
 
+	bool HasMeasuredTemperature() const { return bHasMeasuredTemperature; }
+
+	void ResetMeasuredTemperature()
+	{
+		LastMeasuredTemperatureC = 0.0f;
+		bHasMeasuredTemperature = false;
+	}
+
 protected:
 	virtual void CaptureSample(double SimulationSeconds) override;
 
 	mutable float LastMeasuredTemperatureC = 0.0f;
+
+	bool bHasMeasuredTemperature = false;
 };

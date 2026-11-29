@@ -218,12 +218,9 @@ namespace AeroRecord
 		FAeroGroundTruth DisasterTruth;
 		bool bHazardFound = false;
 
-		if (World)
+		if (Disasters)
 		{
-			if (const UAeroDisasterSubsystem* Disasters = World->GetSubsystem<UAeroDisasterSubsystem>())
-			{
-				bHazardFound = Disasters->GetGroundTruthAtLocation(Location, DisasterTruth);
-			}
+			bHazardFound = Disasters->GetGroundTruthAtLocation(Location, DisasterTruth);
 		}
 
 		if (bHazardFound)

@@ -48,6 +48,21 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aero|Sensor")
 	bool bWriteRecordsToDisk = true;
 
+	float GetLastMeasuredPm25UgPerM3() const { return LastMeasuredPm25UgPerM3; }
+
+	bool HasMeasuredPm25() const { return bHasMeasuredPm25; }
+
+	void ResetMeasuredPm25()
+	{
+		LastMeasuredPm25UgPerM3 = 0.0f;
+		bHasMeasuredPm25 = false;
+	}
+
 protected:
 	virtual void CaptureSample(double SimulationSeconds) override;
+
+private:
+	float LastMeasuredPm25UgPerM3 = 0.0f;
+
+	bool bHasMeasuredPm25 = false;
 };

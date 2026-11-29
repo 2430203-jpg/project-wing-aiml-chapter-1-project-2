@@ -501,6 +501,7 @@ void AAeroDronePawn::SetExternalControlActive(bool bActive)
 	{
 		const UWorld* World = GetWorld();
 		LastExternalControlCommandTimeSeconds = World ? World->GetRealTimeSeconds() : 0.0;
+		SetDroneState(EAeroDroneState::Patrolling);
 	}
 
 	UE_LOG(LogAeroSentinel, Log, TEXT("Drone %s external control %s at %s"),
@@ -531,7 +532,7 @@ FVector AAeroDronePawn::GetActiveWaypoint() const
 {
 	if (bExternalControlActive)
 	{
-		return GetActorLocation();
+		return RLGoalLocation;
 	}
 
 	switch (DroneState)
@@ -572,9 +573,8 @@ FAeroRLObservation AAeroDronePawn::GetObservation() const
 	FString RegionName;
 	AeroRecord::ResolveRegion(GetWorld(), Location, Observation.RegionId, RegionName);
 
-	// Hazard context. This is deliberately measurement-side, not truth-side: the policy is given what a
-	// sensor could read, so learning to find a hazard is a real inference task and not a lookup of the
-	// ground-truth label the dataset is scored against.
+	// The structured result retains hazard context for diagnostics. The policy vector below excludes
+	// these privileged labels and positions; its sensor channels come from the noisy sensor components.
 	if (const UWorld* World = GetWorld())
 	{
 		if (const UAeroDisasterSubsystem* Disasters = World->GetSubsystem<UAeroDisasterSubsystem>())
@@ -600,6 +600,15 @@ FAeroRLObservation AAeroDronePawn::GetObservation() const
 		}
 	}
 
+	if (WeatherSensor && WeatherSensor->HasMeasuredTemperature())
+	{
+		Observation.MeasuredTemperatureC = WeatherSensor->GetLastMeasuredTemperatureC();
+	}
+	if (GasSensor && GasSensor->HasMeasuredPm25())
+	{
+		Observation.MeasuredPm25UgPerM3 = GasSensor->GetLastMeasuredPm25UgPerM3();
+	}
+
 	return Observation;
 }
 
@@ -619,16 +628,22 @@ TArray<float> AAeroDronePawn::GetObservationVector() const
 	Vector.Add(Observation.Rotation.Yaw);
 	Vector.Add(Observation.AltitudeAboveHomeCm);
 	Vector.Add(Observation.BatteryFraction);
-	Vector.Add(Observation.DistanceToWaypointCm);
-	Vector.Add(Observation.NearestHazardDistanceCm);
-	Vector.Add(Observation.HazardSeverityAtLocation);
-	Vector.Add(Observation.LocalTemperatureDeltaC);
-	Vector.Add(Observation.LocalPm25DeltaUgPerM3);
+	const FVector RelativeGoal = RLGoalLocation - Observation.Location;
+	Vector.Add(RelativeGoal.X);
+	Vector.Add(RelativeGoal.Y);
+	Vector.Add(RelativeGoal.Z);
+	Vector.Add(Observation.MeasuredTemperatureC);
+	Vector.Add(Observation.MeasuredPm25UgPerM3);
 
 	return Vector;
 }
 
 void AAeroDronePawn::ResetEpisode()
+{
+	ResetEpisodeWithScenarioSeed(INDEX_NONE);
+}
+
+void AAeroDronePawn::ResetEpisodeWithScenarioSeed(int32 ScenarioSeed)
 {
 	bExternalControlActive = false;
 	CommandedBodyVelocity = FVector::ZeroVector;
@@ -653,6 +668,26 @@ void AAeroDronePawn::ResetEpisode()
 	{
 		BuildDefaultPatrolLoop();
 	}
+	NextRLGoalIndex = FMath::Clamp(NextRLGoalIndex, 0, FMath::Max(PatrolPoints.Num() - 1, 0));
+	if (PatrolPoints.Num() > 0)
+	{
+		RLGoalLocation = PatrolPoints[NextRLGoalIndex];
+		NextRLGoalIndex = (NextRLGoalIndex + 1) % PatrolPoints.Num();
+	}
+	else
+	{
+		RLGoalLocation = FVector(HomeLocation.X, HomeLocation.Y, HomeLocation.Z + CruiseAltitude);
+	}
+	bEpisodeGoalReached = false;
+	bEpisodeFailurePenalized = false;
+	if (WeatherSensor)
+	{
+		WeatherSensor->ResetMeasuredTemperature();
+	}
+	if (GasSensor)
+	{
+		GasSensor->ResetMeasuredPm25();
+	}
 
 	// Reward baselines belong to the episode that just ended. Carrying them across would book the
 	// teleport home as a step the policy took.
@@ -671,11 +706,18 @@ void AAeroDronePawn::ResetEpisode()
 
 	// A fresh scenario per episode stops a policy memorising one fixed hazard layout. The seed chain is
 	// deterministic, so a run started from the same seed replays the same sequence of episodes.
-	if (bResetScenarioOnEpisodeReset && World)
+	if (World)
 	{
 		if (UAeroDisasterSubsystem* Disasters = World->GetSubsystem<UAeroDisasterSubsystem>())
 		{
-			Disasters->ResetScenario(Disasters->GetScenarioSeed() + 1);
+			if (ScenarioSeed >= 0)
+			{
+				Disasters->ResetScenario(ScenarioSeed);
+			}
+			else if (bResetScenarioOnEpisodeReset)
+			{
+				Disasters->ResetScenario(Disasters->GetScenarioSeed() + 1);
+			}
 		}
 	}
 
@@ -699,6 +741,23 @@ float AAeroDronePawn::ComputeStepReward()
 	LastRewardDistanceCm = CurrentDistanceCm;
 	bRewardDistanceValid = true;
 
+	if (const UWorld* World = GetWorld())
+	{
+		if (const UAeroDisasterSubsystem* Disasters = World->GetSubsystem<UAeroDisasterSubsystem>())
+		{
+			FAeroDisasterInstance NearestInstance;
+			float NearestDistanceCm = 0.0f;
+			const float SafetyRadiusCm = FMath::Max(HazardSafetyRadiusCm, 0.0f);
+			if (SafetyRadiusCm > 0.0f &&
+				Disasters->FindNearestInstance(GetActorLocation(), NearestInstance, NearestDistanceCm) &&
+				NearestDistanceCm < SafetyRadiusCm)
+			{
+				const float Proximity = 1.0f - NearestDistanceCm / SafetyRadiusCm;
+				Reward -= FMath::Max(HazardProximityPenalty, 0.0f) * Proximity;
+			}
+		}
+	}
+
 	if (Battery)
 	{
 		const float RemainingWh = Battery->RemainingWh;
@@ -713,9 +772,16 @@ float AAeroDronePawn::ComputeStepReward()
 		bRewardBatteryValid = true;
 	}
 
-	if (CurrentDistanceCm <= EpisodeGoalRadiusCm)
+	if (!bEpisodeGoalReached && CurrentDistanceCm <= EpisodeGoalRadiusCm)
 	{
 		Reward += RewardGoalReached;
+		bEpisodeGoalReached = true;
+	}
+
+	if (IsEpisodeTerminated() && !bEpisodeGoalReached && !bEpisodeFailurePenalized)
+	{
+		Reward += RewardEpisodeFailure;
+		bEpisodeFailurePenalized = true;
 	}
 
 	LastStepReward = Reward;
@@ -724,6 +790,11 @@ float AAeroDronePawn::ComputeStepReward()
 
 bool AAeroDronePawn::IsEpisodeTerminated() const
 {
+	if (bEpisodeGoalReached)
+	{
+		return true;
+	}
+
 	// A flat pack is a forced landing: the episode is over, not merely long.
 	if (Battery && Battery->RemainingWh <= KINDA_SMALL_NUMBER)
 	{

@@ -21,10 +21,12 @@ class AAeroDronePawn;
  *
  * Protocol, one step:
  *   1. trainer writes action.json:  {"session": "<id>", "step": 1, "vx": 800, "vy": 0, "vz": 0, "yaw_rate": 15}
- *      or, at the start of an episode: {"session": "<new-id>", "step": 0, "reset": true}
- *   2. this subsystem notices the new file, applies the command, and writes observation.json:
+ *      or, at the start of an episode: {"session": "<new-id>", "step": 0,
+ *       "reset": true, "scenario_seed": 123}
+ *   2. this subsystem applies the action, advances the simulation for ActionDurationSeconds, then
+ *      computes the reward and writes observation.json:
  *      {"session": "<id>", "step": 1, "state": 8, "pos": [..], "vel": [..], "yaw": .., "obs": [..],
- *       "reward": .., "terminated": false, "truncated": false, "done": false}
+ *       "reward": .., "terminated": false, "truncated": false, "step_duration_seconds": 0.1}
  *   3. trainer waits for "session" and "step" in observation.json to match, then reads it.
  *
  * A step id is echoed so the trainer never consumes a stale observation, and an unparsable action
@@ -63,29 +65,42 @@ public:
 	int32 GetStepIndex() const { return StepIndex; }
 
 protected:
-	/** One poll: read a new action if there is one, apply it, publish the observation. */
+	/** Poll for an action or complete the pending fixed-duration simulation transition. */
 	void PollBridge();
 
 	AAeroDronePawn* ResolveDrone();
 
 	void WriteObservation(int32 Step);
 
+	void CompletePendingStep();
+
 	FString SessionId;
 
-	/** Poll the action file every frame by default; a 60 Hz trainer and a 60 Hz sim stay in step. */
+	/** Poll the action file at this rate; policy actions are held for ActionDurationSeconds. */
 	UPROPERTY(EditAnywhere, Category = "Aero|RL")
 	bool bAutoStart = true;
 
 	UPROPERTY(EditAnywhere, Category = "Aero|RL")
 	float PollHz = 60.0f;
 
+	UPROPERTY(EditAnywhere, Category = "Aero|RL", meta = (ClampMin = "0.02", ClampMax = "5.0"))
+	float ActionDurationSeconds = 0.1f;
+
 private:
+	float GetStepDurationSeconds(const AAeroDronePawn* Drone) const;
+
 	bool bBridgeEnabled = false;
 
 	/** Tick count of the action file when it was last applied, so one write is applied exactly once. */
 	int64 LastActionStamp = 0;
 
 	int32 StepIndex = 0;
+
+	bool bStepPending = false;
+
+	double StepStartSimulationSeconds = 0.0;
+
+	int32 PendingStep = 0;
 
 	TWeakObjectPtr<AAeroDronePawn> CachedDrone;
 

@@ -110,7 +110,6 @@ void AAeroGroundTruthRecorder::WriteTimelineSample()
 	}
 
 	const UAeroSimClockSubsystem* Clock = World->GetSubsystem<UAeroSimClockSubsystem>();
-	const UAeroDisasterSubsystem* Disasters = World->GetSubsystem<UAeroDisasterSubsystem>();
 	const double Now = Clock ? Clock->GetSimulationSeconds() : 0.0;
 	const FString UtcIso = Clock ? Clock->GetSimulationUtcIso8601() : FString();
 
