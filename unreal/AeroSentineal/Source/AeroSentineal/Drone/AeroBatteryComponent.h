@@ -32,7 +32,8 @@ public:
 	UAeroBatteryComponent();
 
 	virtual void BeginPlay() override;
-	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	void AdvanceBattery(float DeltaTime);
 
 	/** Pack capacity, watt-hours. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aero|Battery")

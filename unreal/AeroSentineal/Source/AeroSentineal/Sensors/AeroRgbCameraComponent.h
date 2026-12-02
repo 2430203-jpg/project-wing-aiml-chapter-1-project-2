@@ -8,6 +8,7 @@
 
 class USceneCaptureComponent2D;
 class UTextureRenderTarget2D;
+class FImageWriteTask;
 
 /**
  * The visible-light camera.
@@ -20,8 +21,8 @@ class UTextureRenderTarget2D;
  * the image of frame T, and a deferred capture would land on a later frame once the airframe has
  * already moved.
  *
- * Frame writing here is the bootstrap path. Phase 7 replaces it with UAeroDataSubsystem's async
- * image writer and this flag turns off.
+ * Pixel readback runs on the render thread. ImageWriteQueue encodes the PNG and publishes its
+ * annotation after the image is complete. At most two exports per camera may be in flight.
  */
 UCLASS(ClassGroup = (Aero), meta = (BlueprintSpawnableComponent))
 class AEROSENTINEAL_API UAeroRgbCameraComponent : public UAeroSensorComponent
@@ -48,14 +49,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aero|Sensor", meta = (ClampMin = "10.0", ClampMax = "170.0"))
 	float FOVAngle = 60.0f;
 
-	/** Write each sample to disk. Off once the Phase 7 data subsystem owns the write path. */
+	/** Write each captured frame to disk. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aero|Sensor")
 	bool bWriteFramesToDisk = true;
 
 	/**
 	 * Write a JSON annotation beside each frame: pose in both world and WGS84 space, camera intrinsics,
-	 * sim timestamp, drone context. Without it a frame on disk is an unlabelled picture. Off once the
-	 * Phase 7 data subsystem owns the write path.
+	 * sim timestamp and drone context.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aero|Sensor")
 	bool bWriteAnnotations = true;
@@ -66,15 +66,12 @@ public:
 protected:
 	virtual void CaptureSample(double SimulationSeconds) override;
 
-	FString BuildFrameDirectory() const;
-
-	/** Produce the frame file for one sample. Subclasses may replace the image (the thermal channel does). */
-	virtual void WriteFrameToDisk(const FString& Directory, const FString& BaseFileName);
-
-	/** Sidecar for one frame, written next to the PNG as <BaseFileName>.json. */
-	void WriteFrameAnnotation(const FString& Directory, const FString& BaseFileName, double SimulationSeconds);
+	/** Configure the image worker using settings copied at capture time. */
+	virtual void ConfigureFrame(FImageWriteTask& Image) const;
 
 	/** Subclasses add their own measurement block to the frame record. */
 	virtual void AddSensorFields(TSharedRef<class FJsonObject> Root, double SimulationSeconds) const {}
 
+private:
+	TArray<TWeakPtr<FImageWriteTask>> PendingImages;
 };

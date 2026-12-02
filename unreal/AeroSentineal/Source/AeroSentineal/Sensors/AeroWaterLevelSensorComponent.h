@@ -26,9 +26,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aero|Sensor", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float DropoutProbability = 0.02f;
 
+	double OutageStartScenarioSeconds = -1;
+	double OutageEndScenarioSeconds = -1;
+	void ResetScenarioNoise(int32 Seed);
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aero|Sensor")
 	bool bWriteRecordsToDisk = true;
 
 protected:
 	virtual void CaptureSample(double SimulationSeconds) override;
+
+private:
+	FRandomStream ScenarioNoise;
+	bool bUseScenarioNoise = false;
 };

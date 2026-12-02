@@ -27,8 +27,13 @@
 			"Enabled": true
 		},
 		{
+			"Name": "ProceduralMeshComponent",
+			"Enabled": true
+		},
+		{
 			"Name": "Aura",
 			"Enabled": true,
+			"Optional": true,
 			"SupportedTargetPlatforms": [
 				"Win64",
 				"Mac"

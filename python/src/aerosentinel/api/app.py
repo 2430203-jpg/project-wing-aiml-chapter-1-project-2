@@ -15,11 +15,24 @@ from aerosentinel_schemas import (
     SensorType,
     utcnow,
 )
+from aerosentinel_schemas.experiments import MissionPlan
 from fastapi import FastAPI, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
 
+from aerosentinel.api.experiments import ExperimentService, install_experiments
+from aerosentinel.api.monitoring import (
+    VALLEY_REGION,
+    VALLEY_ZONES,
+    AreaForecast,
+    MonitoringRegion,
+    forecast_coverage,
+    measured_valley_rain,
+    monitoring_regions,
+)
 from aerosentinel.ingestion.pipeline import ingest_observations
+from aerosentinel.intelligence.mission_models import MissionModels, StoredImageDetector
 from aerosentinel.intelligence.processor import ObservationProcessor
 from aerosentinel.intelligence.trend import detect_zone_anomalies
+from aerosentinel.storage.experiments import ExperimentJournal
 from aerosentinel.storage.image_store import ImageStoreError, create_image_store_from_env
 from aerosentinel.storage.repository import PostgresRepository, Repository, SQLiteRepository
 
@@ -59,11 +72,28 @@ def create_app(repo: Repository | None = None) -> FastAPI:
         repository = PostgresRepository()
     else:
         repository = SQLiteRepository()
-    app = FastAPI(title="AeroSentinel API", version=SCHEMA_VERSION)
+    experiment_path = os.getenv("AEROSENTINEL_EXPERIMENT_DB_PATH") or (
+        repository.database_path if isinstance(repository, SQLiteRepository) else
+        ":memory:" if repo is not None else os.path.expanduser("~/.aerosentinel/experiments.sqlite3")
+    )
+    images = create_image_store_from_env()
+    service = ExperimentService(ExperimentJournal(experiment_path), images)
+    app = FastAPI(title="AeroSentinel API", version=SCHEMA_VERSION, lifespan=service.lifespan)
+    install_experiments(app, service)
     app.state.repo = repository
+    app.state.valley_weather_patrol = None
     app.state.alert_stream = AlertStream()
-    app.state.processor = ObservationProcessor(repository)
-    app.state.image_store = create_image_store_from_env()
+    app.state.image_store = images
+    ingest_detector = os.getenv("AEROSENTINEL_INGEST_DETECTOR", "threshold")
+    if ingest_detector == "yolo":
+        models = MissionModels(MissionPlan(detector="yolo"), has_images=True)
+        app.state.processor = ObservationProcessor(
+            repository, detector=StoredImageDetector(models.detector, app.state.image_store),
+        )
+    elif ingest_detector == "threshold":
+        app.state.processor = ObservationProcessor(repository)
+    else:
+        raise ValueError("AEROSENTINEL_INGEST_DETECTOR must be threshold or yolo")
 
     @app.get("/health")
     def health() -> dict[str, str]:
@@ -116,11 +146,26 @@ def create_app(repo: Repository | None = None) -> FastAPI:
     def regions() -> list[str]:
         return repository.regions()
 
+    def require_region(region_id: str) -> None:
+        if region_id != VALLEY_REGION and region_id not in repository.regions():
+            raise HTTPException(status_code=404, detail="Region not found")
+
+    @app.get("/monitoring-areas", response_model=list[MonitoringRegion])
+    def area_directory() -> list[MonitoringRegion]:
+        return monitoring_regions(repository)
+
+    @app.get("/regions/{region_id}/forecast-coverage", response_model=list[AreaForecast])
+    def area_forecasts(region_id: str) -> list[AreaForecast]:
+        require_region(region_id)
+        return forecast_coverage(repository, region_id, app.state.valley_weather_patrol)
+
     @app.get("/regions/{region_id}")
     def region(region_id: str) -> dict[str, Any]:
-        if region_id not in repository.regions():
-            raise HTTPException(status_code=404, detail="Region not found")
-        return {"region_id": region_id, "zones": repository.zones(region_id)}
+        require_region(region_id)
+        zones = repository.zones(region_id)
+        if region_id == VALLEY_REGION:
+            zones = list(dict.fromkeys([*VALLEY_ZONES, *zones]))
+        return {"region_id": region_id, "zones": zones}
 
     @app.get("/regions/{region_id}/alerts", response_model=list[Alert])
     def alerts(
@@ -128,8 +173,7 @@ def create_app(repo: Repository | None = None) -> FastAPI:
         zone_id: str | None = None,
         status: AlertStatus | None = None,
     ) -> list[Alert]:
-        if region_id not in repository.regions():
-            raise HTTPException(status_code=404, detail="Region not found")
+        require_region(region_id)
         rows = repository.alerts(region_id)
         return [
             alert for alert in rows
@@ -143,8 +187,12 @@ def create_app(repo: Repository | None = None) -> FastAPI:
         zone_id: str | None = None,
         hazard: HazardType | None = None,
     ) -> list[RiskScore]:
-        if region_id not in repository.regions():
-            raise HTTPException(status_code=404, detail="Region not found")
+        require_region(region_id)
+        if region_id == VALLEY_REGION and hazard == HazardType.LANDSLIDE:
+            return [
+                score for area in area_forecasts(region_id) for score in area.forecasts
+                if score.hazard == hazard and (zone_id is None or score.zone_id == zone_id)
+            ]
         rows = repository.latest_risk(region_id)
         return [
             score for score in rows
@@ -159,9 +207,9 @@ def create_app(repo: Repository | None = None) -> FastAPI:
         sensor: SensorType | None = None,
         limit: int = Query(default=100, ge=1, le=1000),
     ) -> list[Observation]:
-        if region_id not in repository.regions():
-            raise HTTPException(status_code=404, detail="Region not found")
-        if zone_id is not None and zone_id not in repository.zones(region_id):
+        require_region(region_id)
+        declared = region_id == VALLEY_REGION and zone_id in VALLEY_ZONES
+        if zone_id is not None and not declared and zone_id not in repository.zones(region_id):
             raise HTTPException(status_code=404, detail="Zone not found in region")
         return repository.observations_for_region(
             region_id, zone_id=zone_id, sensor=sensor, limit=limit,
@@ -169,8 +217,7 @@ def create_app(repo: Repository | None = None) -> FastAPI:
 
     @app.get("/regions/{region_id}/anomalies", response_model=list[AnomalyEvent])
     def anomalies(region_id: str, zone_id: str | None = None) -> list[AnomalyEvent]:
-        if region_id not in repository.regions():
-            raise HTTPException(status_code=404, detail="Region not found")
+        require_region(region_id)
         history = repository.observations_for_region(
             region_id, zone_id=zone_id, limit=1000,
         )
@@ -182,7 +229,12 @@ def create_app(repo: Repository | None = None) -> FastAPI:
     @app.post("/observations")
     async def ingest(rows: list[Any]) -> dict[str, Any]:
         report = ingest_observations(rows, repository)
-        risks, alerts = app.state.processor.process(report.observations)
+        for observation in reversed(report.observations):
+            if measured_valley_rain(observation) is not None:
+                app.state.valley_weather_patrol = observation.patrol_id
+                break
+        inference_errors = []
+        risks, alerts = app.state.processor.process(report.observations, inference_errors=inference_errors)
         for alert in alerts:
             await app.state.alert_stream.publish(alert)
         return {
@@ -190,6 +242,7 @@ def create_app(repo: Repository | None = None) -> FastAPI:
             "rejected": report.rejected,
             "risk_scores": len(risks),
             "alerts": len(alerts),
+            "inference_errors": inference_errors,
         }
 
     @app.post("/alerts", response_model=Alert)

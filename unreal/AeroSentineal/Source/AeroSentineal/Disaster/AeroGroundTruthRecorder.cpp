@@ -78,10 +78,10 @@ void AAeroGroundTruthRecorder::HandleSimTimeAdvanced(double SimulationSeconds, f
 {
 	PendingSimSeconds += DeltaSimSeconds;
 
-	// Unrolled so a 60x clock still emits one sample per interval instead of one per rendered frame.
-	while (PendingSimSeconds >= FMath::Max(SampleIntervalSimSeconds, KINDA_SMALL_NUMBER))
+	const float Interval = FMath::Max(SampleIntervalSimSeconds, 0.05f);
+	if (PendingSimSeconds >= Interval)
 	{
-		PendingSimSeconds -= FMath::Max(SampleIntervalSimSeconds, KINDA_SMALL_NUMBER);
+		PendingSimSeconds = FMath::Fmod(PendingSimSeconds, Interval);
 		WriteTimelineSample();
 	}
 }

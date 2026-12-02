@@ -1,0 +1,428 @@
+{
+  "$defs": {
+    "Alert": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "dedupe_key": {
+          "title": "Dedupe Key",
+          "type": "string"
+        },
+        "region_id": {
+          "title": "Region Id",
+          "type": "string"
+        },
+        "zone_id": {
+          "title": "Zone Id",
+          "type": "string"
+        },
+        "hazard": {
+          "$ref": "#/$defs/HazardType"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        },
+        "verified": {
+          "default": false,
+          "title": "Verified",
+          "type": "boolean"
+        },
+        "risk_score": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Risk Score"
+        },
+        "message": {
+          "default": "",
+          "title": "Message",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/AlertStatus",
+          "default": "open"
+        },
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "title": "Updated At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "dedupe_key",
+        "region_id",
+        "zone_id",
+        "hazard",
+        "severity",
+        "created_at",
+        "updated_at"
+      ],
+      "title": "Alert",
+      "type": "object"
+    },
+    "AlertStatus": {
+      "enum": [
+        "open",
+        "acknowledged",
+        "resolved"
+      ],
+      "title": "AlertStatus",
+      "type": "string"
+    },
+    "Detection": {
+      "additionalProperties": false,
+      "description": "A hazard found in an Observation (D1).",
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "observation_id": {
+          "title": "Observation Id",
+          "type": "string"
+        },
+        "hazard": {
+          "$ref": "#/$defs/HazardType"
+        },
+        "confidence": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Confidence",
+          "type": "number"
+        },
+        "bbox_xywh": {
+          "anyOf": [
+            {
+              "maxItems": 4,
+              "minItems": 4,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bbox Xywh"
+        },
+        "geo": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GeoPoint"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "model_version": {
+          "title": "Model Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "observation_id",
+        "hazard",
+        "confidence",
+        "model_version"
+      ],
+      "title": "Detection",
+      "type": "object"
+    },
+    "GeoPoint": {
+      "additionalProperties": false,
+      "description": "WGS84 position. alt_m is metres above ground level (AGL) unless stated.",
+      "properties": {
+        "lat": {
+          "maximum": 90,
+          "minimum": -90,
+          "title": "Lat",
+          "type": "number"
+        },
+        "lon": {
+          "maximum": 180,
+          "minimum": -180,
+          "title": "Lon",
+          "type": "number"
+        },
+        "alt_m": {
+          "default": 0.0,
+          "title": "Alt M",
+          "type": "number"
+        }
+      },
+      "required": [
+        "lat",
+        "lon"
+      ],
+      "title": "GeoPoint",
+      "type": "object"
+    },
+    "HazardType": {
+      "enum": [
+        "flood",
+        "fire",
+        "smoke",
+        "landslide",
+        "structural_crack"
+      ],
+      "title": "HazardType",
+      "type": "string"
+    },
+    "Measurement": {
+      "additionalProperties": false,
+      "description": "Quantified severity of a Detection (D2).",
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "detection_id": {
+          "title": "Detection Id",
+          "type": "string"
+        },
+        "metric": {
+          "title": "Metric",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "number"
+        },
+        "unit": {
+          "title": "Unit",
+          "type": "string"
+        },
+        "uncertainty": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Uncertainty"
+        }
+      },
+      "required": [
+        "detection_id",
+        "metric",
+        "value",
+        "unit"
+      ],
+      "title": "Measurement",
+      "type": "object"
+    },
+    "SensorHealth": {
+      "additionalProperties": false,
+      "properties": {
+        "sensor": {
+          "$ref": "#/$defs/SensorType"
+        },
+        "status": {
+          "enum": [
+            "good",
+            "degraded",
+            "stale",
+            "unavailable"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "expected_interval_s": {
+          "title": "Expected Interval S",
+          "type": "integer"
+        },
+        "last_capture_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Last Capture At"
+        },
+        "expected": {
+          "default": 0,
+          "title": "Expected",
+          "type": "integer"
+        },
+        "received": {
+          "default": 0,
+          "title": "Received",
+          "type": "integer"
+        },
+        "missing": {
+          "default": 0,
+          "title": "Missing",
+          "type": "integer"
+        },
+        "dropout": {
+          "default": 0,
+          "title": "Dropout",
+          "type": "integer"
+        },
+        "invalid": {
+          "default": 0,
+          "title": "Invalid",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "sensor",
+        "status",
+        "reason",
+        "expected_interval_s"
+      ],
+      "title": "SensorHealth",
+      "type": "object"
+    },
+    "SensorType": {
+      "enum": [
+        "rgb",
+        "thermal",
+        "water_level",
+        "rainfall",
+        "soil_moisture",
+        "weather",
+        "gas",
+        "telemetry"
+      ],
+      "title": "SensorType",
+      "type": "string"
+    },
+    "Severity": {
+      "enum": [
+        "info",
+        "watch",
+        "warning",
+        "critical"
+      ],
+      "title": "Severity",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "run_id": {
+      "pattern": "^[A-Za-z0-9_-]{1,80}$",
+      "title": "Run Id",
+      "type": "string"
+    },
+    "alert": {
+      "$ref": "#/$defs/Alert"
+    },
+    "location": {
+      "$ref": "#/$defs/GeoPoint"
+    },
+    "first_observed_at": {
+      "format": "date-time",
+      "title": "First Observed At",
+      "type": "string"
+    },
+    "last_observed_at": {
+      "format": "date-time",
+      "title": "Last Observed At",
+      "type": "string"
+    },
+    "detection": {
+      "$ref": "#/$defs/Detection"
+    },
+    "measurement": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Measurement"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "observation_id": {
+      "title": "Observation Id",
+      "type": "string"
+    },
+    "image_uri": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Image Uri"
+    },
+    "health": {
+      "items": {
+        "$ref": "#/$defs/SensorHealth"
+      },
+      "title": "Health",
+      "type": "array"
+    },
+    "risk_model_version": {
+      "title": "Risk Model Version",
+      "type": "string"
+    },
+    "explanation": {
+      "title": "Explanation",
+      "type": "string"
+    }
+  },
+  "required": [
+    "run_id",
+    "alert",
+    "location",
+    "first_observed_at",
+    "last_observed_at",
+    "detection",
+    "observation_id",
+    "health",
+    "risk_model_version",
+    "explanation"
+  ],
+  "title": "IncidentEvidence",
+  "type": "object"
+}

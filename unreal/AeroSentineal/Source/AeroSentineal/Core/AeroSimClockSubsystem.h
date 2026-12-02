@@ -8,14 +8,13 @@
 #include "AeroSimClockSubsystem.generated.h"
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FAeroSimTimeAdvanced, double, SimulationSeconds, float, DeltaSimSeconds);
+DECLARE_MULTICAST_DELEGATE_OneParam(FAeroSimulationSlice, float);
 
 /**
  * The single authoritative simulation clock.
  *
- * Wall-clock time is deliberately NOT used anywhere else in the simulation: every timestamp in
- * every dataset row is derived from SimulationSeconds, so an accelerated run (1 real second =
- * 60 simulation seconds, or far more) produces a self-consistent UTC timeline, and a headless
- * batch run produces the same records with a different number of rendered frames.
+ * Dataset timestamps derive from SimulationSeconds. Transport leases use real time.
+ * State advances in bounded slices, and render availability can vary with frame rate.
  *
  * SimulationUtc = Settings->GetStartUtc() + SimulationSeconds
  */
@@ -63,6 +62,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "AeroSentinel|Time")
 	void AdvanceSimulationTime(double DeltaSimSeconds);
 
+	void SetExternallyStepped(bool bEnabled) { bExternallyStepped = bEnabled; }
+	FAeroSimulationSlice OnMovementSlice;
+	FAeroSimulationSlice OnEnergySlice;
+	FAeroSimulationSlice OnEnvironmentSlice;
+
 	// ------------------------------------------------------------- Queries
 
 	UFUNCTION(BlueprintPure, Category = "AeroSentinel|Time")
@@ -91,6 +95,8 @@ private:
 
 	UPROPERTY()
 	bool bPaused = false;
+	bool bExternallyStepped = false;
+	double LastPacingWarningRealSeconds = -60.0;
 
 	/** Cached from settings on Initialize/Reset so timestamp queries stay allocation-free. */
 	FDateTime StartUtc;

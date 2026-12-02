@@ -44,7 +44,7 @@ namespace AeroRecord
 	/** Pretty-prints and saves Directory/<BaseFileName>.json. Returns the path, or empty on failure. */
 	AEROSENTINEAL_API FString SaveRecord(const TSharedRef<FJsonObject>& Record, const FString& Directory, const FString& BaseFileName);
 
-	/** Serializes on the game thread and performs directory/file I/O on the thread pool. */
+	/** Publishes a completed snapshot on a worker. Callers must finish populating it before dispatch. */
 	AEROSENTINEAL_API void SaveRecordAsync(const TSharedRef<FJsonObject>& Record, const FString& Directory, const FString& BaseFileName);
 
 	/**

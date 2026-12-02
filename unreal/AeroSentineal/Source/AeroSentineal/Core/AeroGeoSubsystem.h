@@ -9,6 +9,7 @@
 #include "AeroGeoSubsystem.generated.h"
 
 class AGeoReferencingSystem;
+class AAeroHighlandLandscape;
 
 /**
  * The single gateway between Unreal world space and WGS84.
@@ -26,6 +27,9 @@ class AEROSENTINEAL_API UAeroGeoSubsystem : public UWorldSubsystem
 	GENERATED_BODY()
 
 public:
+	UPROPERTY(Transient)
+	TObjectPtr<AAeroHighlandLandscape> Highlands;
+
 	//~ Begin UWorldSubsystem
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void OnWorldBeginPlay(UWorld& InWorld) override;

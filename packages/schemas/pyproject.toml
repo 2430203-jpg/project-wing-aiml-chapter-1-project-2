@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "aerosentinel-schemas"
-version = "0.1.0"   # SemVer: breaking contract change => major bump + dependent-owner review
+version = "0.2.0"   # SemVer: breaking contract change => major bump + dependent-owner review
 description = "Frozen data contracts and DroneInterface for AeroSentinel (module A1)"
 requires-python = ">=3.11"
 dependencies = ["pydantic>=2.6"]

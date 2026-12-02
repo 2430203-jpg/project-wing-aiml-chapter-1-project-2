@@ -22,14 +22,12 @@ class UAeroRainfallSensorComponent;
 class UAeroSoilMoistureSensorComponent;
 class UAeroTelemetryComponent;
 class UUserWidget;
+class FAeroFlightReport;
 
 /**
  * The simulated airframe.
  *
- * Movement is controlled-kinematic: the pawn integrates its own position each tick and never runs
- * through the physics solver. That keeps a mission reproducible frame-for-frame, which is the whole
- * point of a dataset generator, and it leaves IAeroFlightControllerAdapter free to drive the same
- * pawn from PX4 or ROS 2 later without touching this class.
+ * Movement is kinematic and integrated per simulation slice.
  *
  * The mission finite state machine is the one EAeroDroneState describes:
  *
@@ -49,7 +47,9 @@ public:
 	AAeroDronePawn();
 
 	virtual void BeginPlay() override;
-	virtual void Tick(float DeltaSeconds) override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	void AdvanceFlight(float DeltaSeconds);
+	TSharedPtr<FAeroFlightReport> GetFlightReport() const { return FlightReport; }
 
 	// ---------------------------------------------------------------- mission API
 
@@ -350,7 +350,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Aero|RL")
 	void ResetEpisode();
 
-	void ResetEpisodeWithScenarioSeed(int32 ScenarioSeed);
+	void ResetEpisodeWithScenarioSeed(int32 ScenarioSeed, bool bResetScenario = true);
 
 	/** Active mission waypoint or the designated RL goal while externally controlled. */
 	UFUNCTION(BlueprintPure, Category = "Aero|RL")
@@ -480,6 +480,8 @@ protected:
 	void SnapUpright();
 
 	FVector HomeLocation = FVector::ZeroVector;
+	TSharedPtr<FAeroFlightReport> FlightReport;
+	void FinishFlightReport(const TCHAR* Reason);
 
 	FVector InvestigateLocation = FVector::ZeroVector;
 

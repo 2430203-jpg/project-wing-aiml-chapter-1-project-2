@@ -4,14 +4,8 @@
 
 #include "Dom/JsonObject.h"
 #include "Engine/World.h"
-#include "Engine/TextureRenderTarget2D.h"
-#include "IImageWrapper.h"
-#include "IImageWrapperModule.h"
+#include "ImageWriteTask.h"
 #include "Kismet/GameplayStatics.h"
-#include "Misc/FileHelper.h"
-#include "Misc/Paths.h"
-#include "Modules/ModuleManager.h"
-#include "Core/AeroLog.h"
 #include "Sensors/AeroRecordWriter.h"
 #include "World/AeroWeatherDirector.h"
 
@@ -26,65 +20,19 @@ UAeroThermalCameraComponent::UAeroThermalCameraComponent()
 	ResolutionY = 240;
 }
 
-FLinearColor UAeroThermalCameraComponent::MapLuminanceToPalette(float Luminance) const
+void UAeroThermalCameraComponent::ConfigureFrame(FImageWriteTask& Image) const
 {
-	const float Clamped = FMath::Clamp(Luminance, 0.0f, 1.0f);
-	return Clamped < 0.5f
-		? FMath::Lerp(ColdColor, MidColor, Clamped * 2.0f)
-		: FMath::Lerp(MidColor, HotColor, (Clamped - 0.5f) * 2.0f);
-}
-
-void UAeroThermalCameraComponent::WriteFrameToDisk(const FString& Directory, const FString& BaseFileName)
-{
-	if (!RenderTarget)
+	Image.PixelPreProcessors.Add([Cold = ColdColor, Mid = MidColor, Hot = HotColor](FImagePixelData* PixelData)
 	{
-		return;
-	}
-
-	FTextureRenderTargetResource* Resource = RenderTarget->GameThread_GetRenderTargetResource();
-	if (!Resource)
-	{
-		UE_LOG(LogAeroSentinel, Warning, TEXT("Thermal camera %s has no render target resource"), *GetName());
-		return;
-	}
-
-	const int32 Width = RenderTarget->SizeX;
-	const int32 Height = RenderTarget->SizeY;
-
-	TArray<FColor> SourcePixels;
-	if (!Resource->ReadPixels(SourcePixels) || SourcePixels.Num() < Width * Height)
-	{
-		UE_LOG(LogAeroSentinel, Error, TEXT("Thermal camera %s could not read back its %dx%d frame"), *GetName(), Width, Height);
-		return;
-	}
-
-	// Rec.601 luma over the sRGB bytes, then the same cold -> mid -> hot ramp the palette describes.
-	TArray<FColor> RampedPixels;
-	RampedPixels.SetNumUninitialized(Width * Height);
-	for (int32 Index = 0; Index < Width * Height; ++Index)
-	{
-		const FColor& Source = SourcePixels[Index];
-		const float Luminance = (0.299f * Source.R + 0.587f * Source.G + 0.114f * Source.B) / 255.0f;
-		RampedPixels[Index] = MapLuminanceToPalette(Luminance).ToFColor(true);
-	}
-
-	// Encoded here rather than round-tripped through a UTexture2D: ExportTexture2D needs source mip data,
-	// which a transient texture does not have, so it writes an empty file.
-	IImageWrapperModule& ImageWrapperModule = FModuleManager::LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
-	const TSharedPtr<IImageWrapper> Wrapper = ImageWrapperModule.CreateImageWrapper(EImageFormat::PNG);
-	if (!Wrapper.IsValid()
-		|| !Wrapper->SetRaw(RampedPixels.GetData(), RampedPixels.Num() * sizeof(FColor), Width, Height, ERGBFormat::BGRA, 8))
-	{
-		UE_LOG(LogAeroSentinel, Error, TEXT("Thermal camera %s could not encode a %dx%d PNG"), *GetName(), Width, Height);
-		return;
-	}
-
-	const TArray64<uint8>& PngBytes = Wrapper->GetCompressed();
-	const FString FramePath = FPaths::Combine(Directory, BaseFileName + TEXT(".png"));
-	if (!FFileHelper::SaveArrayToFile(PngBytes, *FramePath))
-	{
-		UE_LOG(LogAeroSentinel, Error, TEXT("Thermal camera %s could not write %s"), *GetName(), *FramePath);
-	}
+		auto& Pixels = static_cast<TImagePixelData<FColor>*>(PixelData)->Pixels;
+		for (FColor& Pixel : Pixels)
+		{
+			const float Luma = (0.299f * Pixel.R + 0.587f * Pixel.G + 0.114f * Pixel.B) / 255.0f;
+			const FLinearColor Color = Luma < 0.5f ? FMath::Lerp(Cold, Mid, Luma * 2.0f)
+				: FMath::Lerp(Mid, Hot, (Luma - 0.5f) * 2.0f);
+			Pixel = Color.ToFColor(true);
+		}
+	});
 }
 
 void UAeroThermalCameraComponent::AddSensorFields(TSharedRef<FJsonObject> Root, double SimulationSeconds) const

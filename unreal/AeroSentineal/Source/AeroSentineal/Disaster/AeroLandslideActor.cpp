@@ -28,12 +28,9 @@ AAeroLandslideActor::AAeroLandslideActor()
 	DebrisMass->SetGenerateOverlapEvents(false);
 	DebrisMass->SetVisibility(false);
 
-	// Engine content is referenced, never duplicated: a 100 cm cube scaled to the debris pile.
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeFinder(TEXT("/Engine/BasicShapes/Cube.Cube"));
-	if (CubeFinder.Succeeded())
-	{
-		DebrisMass->SetStaticMesh(CubeFinder.Object);
-	}
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Rock(
+		TEXT("/Game/AeroSentinel/World/Vegetation/SM_Veg_Boulder.SM_Veg_Boulder"));
+	DebrisMass->SetStaticMesh(Rock.Object);
 
 	// The tumbling debris and dust that make the slide read as an event rather than a growing box.
 	DebrisFX = CreateDefaultSubobject<UNiagaraComponent>(TEXT("DebrisFX"));
@@ -52,7 +49,10 @@ AAeroLandslideActor::AAeroLandslideActor()
 FVector AAeroLandslideActor::GetDebrisFrontLocation() const
 {
 	const FVector Direction = SlideDirection.GetSafeNormal();
-	return Origin + Direction * (SlideDistanceCm * SeverityFraction);
+	// The plume and footprint shrink during recession. Deposited debris stays at the toe.
+	const float TravelFraction = Phase == EAeroDisasterPhase::Receding || Phase == EAeroDisasterPhase::Terminated
+		? 1.0f : SeverityFraction;
+	return Origin + Direction * (SlideDistanceCm * TravelFraction);
 }
 
 FVector AAeroLandslideActor::GetFootprintCentre() const
@@ -81,14 +81,16 @@ void AAeroLandslideActor::ApplyDisasterState()
 		return;
 	}
 
-	// The engine cube is 100 cm on a side, so a footprint radius of R maps to a scale of R / 50 and
-	// the pile height maps as height / 100.
-	const float PlanScale = FMath::Max(AffectedRadiusCm, 50.0f) / 50.0f;
-	const float HeightScale = FMath::Max(DebrisHeightCm, 10.0f) / 100.0f;
-	DebrisMass->SetWorldScale3D(FVector(PlanScale, PlanScale, HeightScale));
-
 	const FVector Front = GetDebrisFrontLocation();
-	DebrisMass->SetWorldLocation(Front + FVector(0.0f, 0.0f, DebrisHeightCm * 0.5f));
+	if (const UStaticMesh* Mesh = DebrisMass->GetStaticMesh())
+	{
+		const FBox Bounds = Mesh->GetBoundingBox();
+		const FVector Size = Bounds.GetSize().ComponentMax(FVector(1));
+		const FVector Scale = FVector(2 * AffectedRadiusCm, 1.45f * AffectedRadiusCm, DebrisHeightCm) / Size;
+		const FQuat Rotation = SlideDirection.ToOrientationQuat();
+		const FVector Base(Bounds.GetCenter().X, Bounds.GetCenter().Y, Bounds.Min.Z);
+		DebrisMass->SetWorldTransform(FTransform(Rotation, Front - Rotation.RotateVector(Base * Scale), Scale));
+	}
 
 	if (DebrisFX != nullptr)
 	{

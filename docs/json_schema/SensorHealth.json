@@ -1,0 +1,88 @@
+{
+  "$defs": {
+    "SensorType": {
+      "enum": [
+        "rgb",
+        "thermal",
+        "water_level",
+        "rainfall",
+        "soil_moisture",
+        "weather",
+        "gas",
+        "telemetry"
+      ],
+      "title": "SensorType",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "sensor": {
+      "$ref": "#/$defs/SensorType"
+    },
+    "status": {
+      "enum": [
+        "good",
+        "degraded",
+        "stale",
+        "unavailable"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "reason": {
+      "title": "Reason",
+      "type": "string"
+    },
+    "expected_interval_s": {
+      "title": "Expected Interval S",
+      "type": "integer"
+    },
+    "last_capture_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Last Capture At"
+    },
+    "expected": {
+      "default": 0,
+      "title": "Expected",
+      "type": "integer"
+    },
+    "received": {
+      "default": 0,
+      "title": "Received",
+      "type": "integer"
+    },
+    "missing": {
+      "default": 0,
+      "title": "Missing",
+      "type": "integer"
+    },
+    "dropout": {
+      "default": 0,
+      "title": "Dropout",
+      "type": "integer"
+    },
+    "invalid": {
+      "default": 0,
+      "title": "Invalid",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "sensor",
+    "status",
+    "reason",
+    "expected_interval_s"
+  ],
+  "title": "SensorHealth",
+  "type": "object"
+}

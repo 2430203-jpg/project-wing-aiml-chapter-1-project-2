@@ -126,6 +126,7 @@ namespace AeroRecord
 		Root->SetStringField(TEXT("schema"), TEXT("aero.sensor_record/1"));
 		Root->SetStringField(TEXT("drone_id"), Settings ? Settings->DroneId : TEXT("DRN-001"));
 		Root->SetStringField(TEXT("sensor"), Sensor ? Sensor->SensorName : TEXT("Unknown"));
+		Root->SetNumberField(TEXT("skipped_captures_total"), Sensor ? Sensor->SkippedCaptureCount : 0);
 		Root->SetNumberField(TEXT("sample_index"), Sensor ? Sensor->SampleCount : -1);
 		Root->SetNumberField(TEXT("sim_seconds"), SimulationSeconds);
 		const UAeroDisasterSubsystem* Disasters = World
@@ -139,6 +140,7 @@ namespace AeroRecord
 		if (Disasters)
 		{
 			Root->SetNumberField(TEXT("scenario_seed"), Disasters->GetScenarioSeed());
+			Root->SetNumberField(TEXT("scenario_elapsed_s"), SimulationSeconds - Disasters->GetScenarioStartSimSeconds());
 		}
 
 		FString UtcIso;
@@ -256,8 +258,11 @@ namespace AeroRecord
 		IFileManager::Get().MakeDirectory(*Directory, true);
 
 		const FString RecordPath = FPaths::Combine(Directory, BaseFileName + TEXT(".json"));
-		if (!FFileHelper::SaveStringToFile(Serialized, *RecordPath))
+		const FString PendingPath = RecordPath + TEXT(".tmp");
+		if (!FFileHelper::SaveStringToFile(Serialized, *PendingPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)
+			|| !IFileManager::Get().Move(*RecordPath, *PendingPath))
 		{
+			IFileManager::Get().Delete(*PendingPath);
 			UE_LOG(LogAeroSentinel, Error, TEXT("Failed to write sensor record %s"), *RecordPath);
 			return FString();
 		}
@@ -267,20 +272,9 @@ namespace AeroRecord
 
 	void SaveRecordAsync(const TSharedRef<FJsonObject>& Record, const FString& Directory, const FString& BaseFileName)
 	{
-		FString Serialized;
-		const TSharedRef<TJsonWriter<TCHAR, TPrettyJsonPrintPolicy<TCHAR>>> Writer =
-			TJsonWriterFactory<TCHAR, TPrettyJsonPrintPolicy<TCHAR>>::Create(&Serialized);
-		FJsonSerializer::Serialize(Record, Writer);
-		Writer->Close();
-
-		Async(EAsyncExecution::ThreadPool, [Serialized = MoveTemp(Serialized), Directory, BaseFileName]()
+		Async(EAsyncExecution::ThreadPool, [Record, Directory, BaseFileName]()
 		{
-			IFileManager::Get().MakeDirectory(*Directory, true);
-			const FString RecordPath = FPaths::Combine(Directory, BaseFileName + TEXT(".json"));
-			if (!FFileHelper::SaveStringToFile(Serialized, *RecordPath))
-			{
-				UE_LOG(LogAeroSentinel, Error, TEXT("Failed to write sensor record %s"), *RecordPath);
-			}
+			SaveRecord(Record, Directory, BaseFileName);
 		});
 	}
 
