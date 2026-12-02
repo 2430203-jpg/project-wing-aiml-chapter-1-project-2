@@ -207,6 +207,9 @@ remain unvalidated and deferred.
 
 ## Play the Darjeeling highlands on Windows
 
+To edit the village, terrain, river, or roads and check the patrol map after edits, use the
+[AeroValley World Builder guide](docs/world-builder.md).
+
 ### 1. Find the project and build the editor
 
 Open **Windows Terminal → PowerShell**. A tab with a `PS …>` prompt accepts Windows commands. Use the **+** button for another tab. Start **every tab** in the repository. On the machine used for this project, run the following command.
