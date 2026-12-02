@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
-SCHEMA_VERSION = "0.1.0"
+SCHEMA_VERSION = "0.2.0"
 
 RegionId = str   # e.g. "region-001"
 ZoneId = str     # e.g. "region-001/z-03"  (always prefixed by its region)

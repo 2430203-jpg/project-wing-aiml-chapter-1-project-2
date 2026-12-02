@@ -2,7 +2,10 @@
 
 #include "Core/AeroGeoSubsystem.h"
 #include "Core/AeroLog.h"
+#include "Core/AeroSimSettings.h"
 #include "GeoReferencingSystem.h"
+#include "Kismet/GameplayStatics.h"
+#include "World/AeroHighlandLandscape.h"
 
 void UAeroGeoSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -16,11 +19,30 @@ void UAeroGeoSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 {
 	Super::OnWorldBeginPlay(InWorld);
 
-	if (ResolveGeoSystem() == nullptr)
+	AGeoReferencingSystem* Geo = ResolveGeoSystem();
+	if (!Geo)
 	{
 		UE_LOG(LogAeroSentinel, Warning,
 			TEXT("No GeoReferencingSystem actor in this world - geographic conversion is unavailable. "
 				 "Add one to the level to produce WGS84 dataset records."));
+	}
+
+	const UAeroSimSettings* Settings = GetDefault<UAeroSimSettings>();
+	if (InWorld.IsGameWorld() && Settings->bDarjeelingHighlands
+		&& UGameplayStatics::GetCurrentLevelName(&InWorld) == TEXT("L_AeroValley"))
+	{
+		if (Geo)
+		{
+			Geo->ProjectedCRS = TEXT("EPSG:32645");
+			Geo->bOriginLocationInProjectedCRS = false;
+			Geo->OriginLatitude = Settings->OriginLatitude;
+			Geo->OriginLongitude = Settings->OriginLongitude;
+			Geo->OriginAltitude = Settings->OriginAltitude;
+			Geo->ApplySettings();
+			UE_LOG(LogAeroSentinel, Log, TEXT("Darjeeling training origin %.5f, %.5f, %.0f m (UTM 45N)"),
+				Geo->OriginLatitude, Geo->OriginLongitude, Geo->OriginAltitude);
+		}
+		Highlands = InWorld.SpawnActor<AAeroHighlandLandscape>();
 	}
 }
 

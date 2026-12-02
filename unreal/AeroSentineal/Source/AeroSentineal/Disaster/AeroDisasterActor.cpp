@@ -10,8 +10,7 @@
 
 AAeroDisasterActor::AAeroDisasterActor()
 {
-	PrimaryActorTick.bCanEverTick = true;
-	PrimaryActorTick.bStartWithTickEnabled = true;
+	PrimaryActorTick.bCanEverTick = false;
 
 	SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SceneRoot"));
 	SetRootComponent(SceneRoot);
@@ -37,6 +36,10 @@ void AAeroDisasterActor::BeginPlay()
 
 	if (UWorld* World = GetWorld())
 	{
+		if (UAeroSimClockSubsystem* Clock = World->GetSubsystem<UAeroSimClockSubsystem>())
+		{
+			Clock->OnEnvironmentSlice.AddUObject(this, &AAeroDisasterActor::AdvanceHazard);
+		}
 		if (UAeroDisasterSubsystem* Disasters = World->GetSubsystem<UAeroDisasterSubsystem>())
 		{
 			Disasters->RegisterInstance(this);
@@ -55,6 +58,10 @@ void AAeroDisasterActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	if (UWorld* World = GetWorld())
 	{
+		if (UAeroSimClockSubsystem* Clock = World->GetSubsystem<UAeroSimClockSubsystem>())
+		{
+			Clock->OnEnvironmentSlice.RemoveAll(this);
+		}
 		if (UAeroDisasterSubsystem* Disasters = World->GetSubsystem<UAeroDisasterSubsystem>())
 		{
 			Disasters->UnregisterInstance(this);
@@ -64,10 +71,8 @@ void AAeroDisasterActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
-void AAeroDisasterActor::Tick(float DeltaSeconds)
+void AAeroDisasterActor::AdvanceHazard(float DeltaSeconds)
 {
-	Super::Tick(DeltaSeconds);
-
 	UpdateLifecycle();
 	ApplyDisasterState();
 }

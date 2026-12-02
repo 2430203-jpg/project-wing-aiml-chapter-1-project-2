@@ -2,111 +2,40 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import hashlib
 import json
-import math
 import mimetypes
 import os
-import re
 import sys
+import tempfile
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-SENSORS = {
-    "rgb": ("rgb", "camera"),
-    "thermal": ("thermal", "thermal"),
-    "waterlevel": ("water_level", "water_level"),
-    "rainfall": ("rainfall", "rainfall"),
-    "soilmoisture": ("soil_moisture", "soil_moisture"),
-    "weather": ("weather", "weather"),
-    "gas": ("gas", "gas"),
-    "telemetry": ("telemetry", "telemetry"),
-}
-MAX_IMAGE_SIZE_BYTES = 10 * 1024 * 1024
+# Keep the standalone stdlib uploader usable from a checkout without installing the Python package.
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python" / "src"))
+
+from aerosentinel.ingestion.unreal_records import MAX_IMAGE_SIZE_BYTES, frame_path, observation_from_record  # noqa: E402
+
+FileSignatures = dict[str, tuple[int, int, int, str]]
 
 
-def _frame_path(record: dict[str, Any], record_path: Path) -> Path | None:
-    frame_file = record.get("frame_file")
-    if not isinstance(frame_file, str) or not frame_file:
-        return None
-    image_path = (record_path.parent / frame_file).resolve()
-    if record_path.parent.resolve() not in image_path.parents:
-        raise ValueError(f"{record_path}: frame_file must stay within the sensor directory")
-    return image_path
-
-
-def _readings(block: Any, sensor: str) -> dict[str, float]:
-    if not isinstance(block, dict):
-        return {}
-    readings: dict[str, float] = {}
-    for key, raw_value in block.items():
-        if not isinstance(raw_value, (int, float)) or isinstance(raw_value, bool):
-            continue
-        value = float(raw_value)
-        if not math.isfinite(value):
-            continue
-        if key.endswith("_measured"):
-            name = key.removesuffix("_measured")
-            if name.endswith("_cm"):
-                name = name.removesuffix("_cm") + "_m"
-                value /= 100.0
-            readings[name] = value
-        elif sensor == "telemetry":
-            readings[key] = value
-    return readings
-
-
-def observation_from_record(
-    record: dict[str, Any],
-    record_path: Path,
-    *,
-    region_id: str = "region-001",
-) -> dict[str, Any]:
-    if record.get("schema") != "aero.sensor_record/1":
-        raise ValueError(f"{record_path}: unsupported or missing Unreal sensor schema")
-    sensor_name = re.sub(r"[^a-z]", "", str(record.get("sensor", "")).lower())
-    sensor_info = SENSORS.get(sensor_name)
-    if sensor_info is None:
-        raise ValueError(f"{record_path}: unsupported sensor {record.get('sensor')!r}")
-    sensor_type, block_name = sensor_info
-
-    pose = record.get("pose")
-    wgs84 = pose.get("wgs84") if isinstance(pose, dict) else None
-    if not isinstance(wgs84, dict):
-        raise ValueError(f"{record_path}: missing pose.wgs84")
-    region = record.get("region")
-    zone_name = region.get("region_id") if isinstance(region, dict) else None
-    zone_slug = re.sub(r"[^a-z0-9]+", "-", str(zone_name or "unassigned").lower()).strip("-")
-    run_id = str(record.get("scenario_run_id") or "unscoped")
-    sample_index = record.get("sample_index")
-    if not isinstance(sample_index, int) or isinstance(sample_index, bool) or sample_index < 0:
-        raise ValueError(f"{record_path}: sample_index must be a non-negative integer")
-    timestamp = record.get("utc_iso")
-    if not isinstance(timestamp, str) or not timestamp:
-        raise ValueError(f"{record_path}: missing utc_iso timestamp")
-    sensor_block = record.get(block_name)
-
-    digest = hashlib.sha256(f"{run_id}|{sensor_name}|{sample_index}".encode()).hexdigest()[:20]
-    image_path = _frame_path(record, record_path)
-    image_uri = image_path.as_uri() if image_path is not None else None
-
-    return {
-        "id": f"obs-{digest}",
-        "region_id": region_id,
-        "zone_id": f"{region_id}/z-{zone_slug}",
-        "patrol_id": f"patrol-{run_id}",
-        "sensor": sensor_type,
-        "timestamp": timestamp,
-        "position": {
-            "lat": wgs84.get("latitude"),
-            "lon": wgs84.get("longitude"),
-            "alt_m": wgs84.get("altitude_m", 0.0),
-        },
-        "image_uri": image_uri,
-        "readings": _readings(sensor_block, sensor_name),
-    }
+def _record_entries(directory: Path, prefix: str = "") -> Iterator[tuple[str, os.DirEntry]]:
+    # Windows supplies size and timestamps with the directory listing. Keep that metadata.
+    with os.scandir(directory) as entries:
+        for entry in sorted(entries, key=lambda item: os.path.normcase(item.name)):
+            relative = prefix + entry.name
+            if entry.is_dir(follow_symlinks=False):
+                if entry.name.lower() != "groundtruth":
+                    yield from _record_entries(Path(entry.path), relative + "/")
+            elif entry.name.lower().endswith(".json") and entry.is_file():
+                yield relative, entry
 
 
 def _send_observation(api_url: str, observation: dict[str, Any], timeout: float) -> None:
@@ -158,9 +87,43 @@ def _load_state(path: Path) -> dict[str, str]:
 
 def _save_state(path: Path, state: dict[str, str]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(path.name + ".tmp")
-    temporary.write_text(json.dumps(state, sort_keys=True), encoding="utf-8")
-    temporary.replace(path)
+    descriptor, name = tempfile.mkstemp(dir=path.parent, prefix=f"{path.name}.", suffix=".tmp")
+    temporary = Path(name)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as output:
+            json.dump(state, output, sort_keys=True)
+        for attempt in range(6):
+            try:
+                temporary.replace(path)
+                return
+            except PermissionError as exc:
+                if getattr(exc, "winerror", None) not in {5, 32, 33} or attempt == 5:
+                    raise
+                time.sleep(0.05 * 2**attempt)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+@contextmanager
+def _claim_checkpoint(path: Path) -> Iterator[None]:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # Keep the sidecar in place. Closing its handle releases the lock, including on process exit.
+    with path.with_name(path.name + ".lock").open("a+b") as lock:
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            if exc.errno not in {errno.EACCES, errno.EAGAIN, errno.EDEADLK}:
+                raise
+            raise RuntimeError(f"Another sensor watcher is using checkpoint {path}. Use the running watcher.") from exc
+        yield
 
 
 def ingest_once(
@@ -170,20 +133,29 @@ def ingest_once(
     region_id: str,
     state_path: Path,
     timeout: float = 10.0,
+    known_files: FileSignatures | None = None,
 ) -> tuple[int, int]:
     root = data_root.resolve()
     if not root.is_dir():
         raise ValueError(f"Unreal dataset directory does not exist: {root}")
     state = _load_state(state_path)
+    checkpoint = state_path.resolve()
     processed = 0
     deferred = 0
-    for path in sorted(root.rglob("*.json")):
-        relative = path.relative_to(root).as_posix()
-        if "groundtruth" in (part.lower() for part in path.relative_to(root).parts):
+    for relative, entry in _record_entries(root):
+        path = Path(entry.path)
+        if path == checkpoint:
+            continue
+        meta = entry.stat()
+        signature = (meta.st_size, meta.st_mtime_ns, meta.st_ctime_ns)
+        previous = state.get(relative)
+        if known_files is not None and known_files.get(relative) == (*signature, previous):
             continue
         content = path.read_bytes()
         digest = hashlib.sha256(content).hexdigest()
-        if state.get(relative) == digest:
+        if previous == digest:
+            if known_files is not None:
+                known_files[relative] = (*signature, digest)
             continue
         try:
             record = json.loads(content)
@@ -194,8 +166,11 @@ def ingest_once(
         if not isinstance(record, dict):
             raise ValueError(f"{path}: sensor record must be a JSON object")
         observation = observation_from_record(record, path, region_id=region_id)
-        image_path = _frame_path(record, path)
+        image_path = frame_path(record, path)
         if image_path is not None:
+            if not image_path.is_file():
+                deferred += 1
+                continue
             image_size = image_path.stat().st_size
             if image_size > MAX_IMAGE_SIZE_BYTES:
                 raise ValueError(f"{image_path}: image exceeds the 10 MiB upload limit")
@@ -213,6 +188,8 @@ def ingest_once(
         _send_observation(api_url, observation, timeout)
         state[relative] = digest
         _save_state(state_path, state)
+        if known_files is not None:
+            known_files[relative] = (*signature, digest)
         processed += 1
     return processed, deferred
 
@@ -236,20 +213,33 @@ def main() -> None:
     args = parser.parse_args()
     if args.poll_seconds <= 0 or args.timeout <= 0:
         parser.error("--poll-seconds and --timeout must be positive")
-    state_path = args.state_file or args.data / ".aerosentinel-ingest-state"
+    state_path = (args.state_file or args.data / ".aerosentinel-ingest-state").resolve()
+    known_files: FileSignatures = {}
+    next_audit = time.monotonic() + 600
     try:
-        while True:
-            processed, deferred = ingest_once(
-                args.data,
-                api_url=args.api_url,
-                region_id=args.region_id,
-                state_path=state_path,
-                timeout=args.timeout,
-            )
-            print(f"Forwarded {processed} record(s); waiting on {deferred} incomplete record(s).")
-            if not args.watch:
-                break
-            time.sleep(args.poll_seconds)
+        with _claim_checkpoint(state_path):
+            while True:
+                # A full rehash also catches external edits that preserved file size and timestamps.
+                if time.monotonic() >= next_audit:
+                    known_files.clear()
+                    next_audit = time.monotonic() + 600
+                try:
+                    processed, deferred = ingest_once(
+                        args.data,
+                        api_url=args.api_url,
+                        region_id=args.region_id,
+                        state_path=state_path,
+                        timeout=args.timeout,
+                        known_files=known_files if args.watch else None,
+                    )
+                    print(f"Forwarded {processed} record(s); waiting on {deferred} incomplete record(s).")
+                except (URLError, ConnectionError, TimeoutError) as exc:
+                    if not args.watch or (isinstance(exc, HTTPError) and exc.code < 500 and exc.code != 429):
+                        raise
+                    print(f"Sensor upload interrupted ({exc}). Retrying from the checkpoint.", file=sys.stderr)
+                if not args.watch:
+                    break
+                time.sleep(args.poll_seconds)
     except (OSError, RuntimeError, ValueError) as exc:
         parser.error(str(exc))
 

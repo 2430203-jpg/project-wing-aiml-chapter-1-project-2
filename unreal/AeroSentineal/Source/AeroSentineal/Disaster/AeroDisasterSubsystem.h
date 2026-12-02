@@ -9,6 +9,8 @@
 
 class AAeroDisasterActor;
 class AAeroGroundTruthRecorder;
+class UWorldPartitionStreamingSourceComponent;
+class FJsonObject;
 struct FRandomStream;
 
 /**
@@ -91,6 +93,12 @@ public:
 	/** StopScenario followed by StartScenario: the episode boundary. */
 	UFUNCTION(BlueprintCallable, Category = "Aero|Disaster")
 	void ResetScenario(int32 Seed);
+	bool ApplyExperimentScenario(const FJsonObject& Scenario, const FString& RunId, FString& Error);
+	float GetFloodDepthAtLocation(const FVector& Location) const;
+
+	/** Handle the in-game training console, scoped to this play world. */
+	void RunAnomalyCommand(const TArray<FString>& Args, FOutputDevice& Output);
+	bool StartRainLandslide(const FVector& Site);
 
 	UFUNCTION(BlueprintPure, Category = "Aero|Disaster")
 	bool IsScenarioRunning() const { return bScenarioRunning; }
@@ -102,6 +110,15 @@ public:
 	/** Unique id shared by every scenario episode captured during this Unreal play session. */
 	UFUNCTION(BlueprintPure, Category = "Aero|Disaster")
 	FString GetScenarioRunId() const { return ScenarioRunId; }
+
+	/** Detach subsequent autonomous captures after the external experiment owner releases its lease. */
+	void EndExperimentRecording(const FString& ExpectedRun)
+	{
+		if (!ExpectedRun.IsEmpty() && ScenarioRunId == ExpectedRun)
+		{
+			ScenarioRunId = FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		}
+	}
 
 	UFUNCTION(BlueprintPure, Category = "Aero|Disaster")
 	int32 GetScenarioSeed() const { return ScenarioSeed; }
@@ -127,6 +144,7 @@ private:
 
 	/** Spawns one concrete hazard. Returns null and logs when the class cannot be created. */
 	AAeroDisasterActor* SpawnOne(EAeroDisasterType Type, const FVector& SpawnOrigin, float TriggerDelay, FRandomStream& Stream);
+	TSubclassOf<AAeroDisasterActor> ResolveActorClass(EAeroDisasterType Type) const;
 
 	/**
 	 * Where a hazard of this family belongs. Uses the matching zone volume when the level has one, so
@@ -141,6 +159,19 @@ private:
 	/** Only the instances this subsystem spawned, so StopScenario does not destroy hand-placed ones. */
 	UPROPERTY()
 	TArray<TObjectPtr<AAeroDisasterActor>> SpawnedInstances;
+
+	TWeakObjectPtr<AAeroDisasterActor> TrainingEvent;
+
+	void PlaceTrainingEvent(EAeroDisasterType Type, const FHitResult& Ground, bool bInvestigate);
+	void CheckTrainingTerrain();
+	void ReleaseTrainingStream();
+
+	UPROPERTY(Transient)
+	TObjectPtr<UWorldPartitionStreamingSourceComponent> TrainingStream;
+	FTimerHandle TerrainTimer;
+	EAeroDisasterType PendingType = EAeroDisasterType::None;
+	FVector PendingSite = FVector::ZeroVector;
+	double TerrainDeadline = 0;
 
 	UPROPERTY()
 	TObjectPtr<AAeroGroundTruthRecorder> SpawnedRecorder;

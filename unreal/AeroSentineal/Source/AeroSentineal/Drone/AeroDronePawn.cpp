@@ -1,6 +1,7 @@
 // Copyright AeroSentinel. All Rights Reserved.
 
 #include "Drone/AeroDronePawn.h"
+#include "Drone/AeroFlightReport.h"
 
 #include "Camera/CameraComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -28,7 +29,7 @@
 
 AAeroDronePawn::AAeroDronePawn()
 {
-	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bCanEverTick = false;
 
 	// The airframe is a possessed pawn that flies far outside the cell it was authored in.
 	// Left spatially loaded, World Partition streams its cell out mid-flight and takes the
@@ -105,6 +106,10 @@ void AAeroDronePawn::BeginPlay()
 {
 	Super::BeginPlay();
 
+	if (UAeroSimClockSubsystem* Clock = GetWorld()->GetSubsystem<UAeroSimClockSubsystem>())
+	{
+		Clock->OnMovementSlice.AddUObject(this, &AAeroDronePawn::AdvanceFlight);
+	}
 	ApplyCameraMount();
 
 	// A placed actor can carry pitch and roll from however it was dropped into the level. The
@@ -137,10 +142,18 @@ void AAeroDronePawn::BeginPlay()
 		*GetName(), *HomeLocation.ToCompactString(), PatrolPoints.Num(), CruiseAltitude);
 }
 
-void AAeroDronePawn::Tick(float DeltaSeconds)
+void AAeroDronePawn::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	Super::Tick(DeltaSeconds);
+	FinishFlightReport(TEXT("end_play"));
+	if (UAeroSimClockSubsystem* Clock = GetWorld()->GetSubsystem<UAeroSimClockSubsystem>())
+	{
+		Clock->OnMovementSlice.RemoveAll(this);
+	}
+	Super::EndPlay(EndPlayReason);
+}
 
+void AAeroDronePawn::AdvanceFlight(float DeltaSeconds)
+{
 	StateElapsed += DeltaSeconds;
 
 	const FVector PreviousLocation = GetActorLocation();
@@ -643,8 +656,9 @@ void AAeroDronePawn::ResetEpisode()
 	ResetEpisodeWithScenarioSeed(INDEX_NONE);
 }
 
-void AAeroDronePawn::ResetEpisodeWithScenarioSeed(int32 ScenarioSeed)
+void AAeroDronePawn::ResetEpisodeWithScenarioSeed(int32 ScenarioSeed, bool bResetScenario)
 {
+	FinishFlightReport(TEXT("episode_reset"));
 	bExternalControlActive = false;
 	CommandedBodyVelocity = FVector::ZeroVector;
 	CommandedYawRateDegPerSec = 0.0f;
@@ -706,7 +720,7 @@ void AAeroDronePawn::ResetEpisodeWithScenarioSeed(int32 ScenarioSeed)
 
 	// A fresh scenario per episode stops a policy memorising one fixed hazard layout. The seed chain is
 	// deterministic, so a run started from the same seed replays the same sequence of episodes.
-	if (World)
+	if (World && bResetScenario)
 	{
 		if (UAeroDisasterSubsystem* Disasters = World->GetSubsystem<UAeroDisasterSubsystem>())
 		{
@@ -823,6 +837,15 @@ float AAeroDronePawn::GetEpisodeSimSeconds() const
 	return 0.0f;
 }
 
+void AAeroDronePawn::FinishFlightReport(const TCHAR* Reason)
+{
+	if (FlightReport)
+	{
+		FlightReport->Finish(Reason);
+		FlightReport.Reset();
+	}
+}
+
 void AAeroDronePawn::SetDroneState(EAeroDroneState NewState)
 {
 	if (DroneState == NewState)
@@ -831,6 +854,14 @@ void AAeroDronePawn::SetDroneState(EAeroDroneState NewState)
 	}
 
 	const EAeroDroneState Previous = DroneState;
+	if (NewState == EAeroDroneState::Charging || NewState == EAeroDroneState::Docked)
+	{
+		FinishFlightReport(TEXT("landed"));
+	}
+	else if (!FlightReport)
+	{
+		FlightReport = FAeroFlightReport::Start(*GetWorld(), GetName());
+	}
 	DroneState = NewState;
 	StateElapsed = 0.0f;
 

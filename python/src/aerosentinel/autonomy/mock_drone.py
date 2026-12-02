@@ -46,6 +46,23 @@ class MockDrone(DroneInterface):
         self._mode = DroneMode.FLYING
         self._move(point, speed_mps)
 
+    def move_for(self, point: GeoPoint, speed_mps: float, seconds: float) -> bool:
+        """Move within one externally clocked slice and return whether the target was reached."""
+        distance = haversine_m(self._pos, point)
+        fraction = min(1.0, speed_mps * seconds / distance) if distance else 1.0
+        cost = distance * fraction / 1000 * self.drain_pct_per_km
+        if cost > self._battery:
+            self._mode = DroneMode.ERROR
+            raise DroneError("battery depleted in flight")
+        self._battery -= cost
+        self._mode = DroneMode.DOCKED if fraction == 1 and point == self.dock_position else DroneMode.FLYING
+        self._pos = point if fraction == 1 else GeoPoint(
+            lat=self._pos.lat + (point.lat - self._pos.lat) * fraction,
+            lon=self._pos.lon + (point.lon - self._pos.lon) * fraction,
+            alt_m=point.alt_m,
+        )
+        return fraction == 1
+
     def get_state(self) -> DroneState:
         return DroneState(position=self._pos, battery_pct=self._battery, mode=self._mode, timestamp=self.clock.now())
 

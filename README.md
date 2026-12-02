@@ -148,6 +148,18 @@ The planned and implemented components include:
 
 ## Quick Start
 
+For scenario authoring, mission control, incident evidence, replay, and reports, start with the
+[experiment platform walkthrough](docs/experiments.md). It includes PowerShell setup and a repeatable
+end-to-end demo.
+
+For a dashboard-controlled Unreal flight, start the API and dashboard, then run
+`& .\scripts\start_valley.ps1` in PowerShell. Save the L_AeroValley starter in
+Scenario Studio, select **Unreal** in Missions and start the route. Replay keeps
+the recorded flight path, measured sensor health, command receipts and camera
+frames after Unreal exits. [Windows mission setup](docs/experiments.md#fly-a-saved-scenario-in-l_aerovalley)
+
+For the 3D drone, rain controls and anomaly exercises, use the [Windows Darjeeling walkthrough](#play-the-darjeeling-highlands-on-windows).
+
 ```bash
 python -m venv .venv
 
@@ -192,6 +204,162 @@ clamps commands and returns to its mission if the two-second command lease expir
 simulation-only bridge. For a short command-line check while Unreal is running, use
 `python scripts/control_unreal_sim.py --vx 100 --steps 10`. ROS 2/PX4 SITL and real-flight control
 remain unvalidated and deferred.
+
+## Play the Darjeeling highlands on Windows
+
+### 1. Find the project and build the editor
+
+Open **Windows Terminal → PowerShell**. A tab with a `PS …>` prompt accepts Windows commands. Use the **+** button for another tab. Start **every tab** in the repository. On the machine used for this project, run the following command.
+
+~~~powershell
+Set-Location "$env:USERPROFILE\project-wing-aiml-chapter-1-project-2"
+~~~
+
+Use the project under `unreal\AeroSentineal`. The similarly named `AeroSentineal 5.8` directory is a separate copy. After editing C++, save your changes and close this project in Unreal Editor before building.
+
+~~~powershell
+$project = (Resolve-Path .\unreal\AeroSentineal\AeroSentineal.uproject).Path
+$ue = 'C:\Program Files\Epic Games\UE_5.8'
+& "$ue\Engine\Build\BatchFiles\Build.bat" AeroSentinealEditor Win64 Development "-Project=$project" -WaitMutex
+~~~
+
+Look for `Result: Succeeded` or an up-to-date target and exit code `0`. If the editor reports that it cannot load the game module, look for `UnrealEditor-AeroSentineal.dll` in the newest project log under `unreal\AeroSentineal\Saved\Logs`. Windows error **4551** means Application Control blocked the DLL. Give that path and the matching event from **Event Viewer → Applications and Services Logs → Microsoft → Windows → CodeIntegrity → Operational** to the device administrator so they can approve the module or provide an approved signed build.
+
+### 2. Open the map and see the landscape
+
+Run this in the build tab. The final switch puts this exercise's new sensor files in `Saved\DarjeelingLab`. It also keeps the archived flights out of the live exercise.
+
+~~~powershell
+& "$ue\Engine\Binaries\Win64\UnrealEditor.exe" $project '/Game/AeroSentinel/World/Levels/L_AeroValley' '-ini:Game:[/Script/AeroSentineal.AeroSimSettings]:DatasetRootDirectory=Saved/DarjeelingLab'
+~~~
+
+Once the map opens, choose **Play → Selected Viewport** and click inside it. The dock launches the patrol. Look for tea rows and a winding, stone-lined drainage strip near the dock and in the Hilly zone. The rows appear as landscape collision streams in. Look toward the horizon for the two forest-coloured ridgelines. **V** switches drone views, **T** opens the weather panel, **H** hides the HUD and **Esc** ends Play.
+
+The profile anchors the playable valley at **27.05° N, 88.26° E, 1,800 m** in UTM zone 45N. The terrain is an artistic training landscape. The row planting, drainage gaps and distant spurs interpret the district's tea slopes and its ridges dissected by streams. The Tea Board gives a 600–2,000 m elevation range for Darjeeling tea. The district administration describes heavy monsoon rain as a frequent contributor to slope failure. [Tea Board India](https://www.teaboard.gov.in/TEABOARDCSM/NQ==) · [Darjeeling District geography and climate](https://darjeeling.gov.in/economy/)
+
+### 3. Run a storm and trigger a hazard in Unreal
+
+Click the **playing viewport**, press the **tilde/backtick key** below Esc, type one command, and press **Enter**. Press the same key to close the console. To read a long response, open **Window → Output Log** or expand the viewport console.
+
+| Unreal console command | What to look for |
+|---|---|
+| `aero.Weather clear` | A dry baseline. Allow about 30 simulation seconds in one zone for several five-second rain samples. |
+| `aero.Weather rain` | A two-second blend towards 6 mm/h with rain streaks and a rain gauge response. |
+| `aero.Weather storm` | The default preset reaches 25 mm/h with stronger mist, lightning, and denser rain. Within 45 m of a receiving surface, look down for expanding splash rings. |
+| `aero.Anomaly landslide zone` | Loads the Hilly terrain if needed, starts a slide there and queues a drone investigation. Watch the debris front and the gas sensor's particulate reading near the slide. |
+| `aero.Anomaly flood here` | Places a peak flood on the landscape beneath the drone. The water sensor measures depth while the drone is within the footprint. |
+| `aero.Anomaly fire here` | Places a simulated forest fire. Nearby gas and weather sensors respond. |
+| `aero.Anomaly damage zone` | Places structural damage in the Village zone and queues an investigation. |
+| `aero.Anomaly status` | Prints the run ID, seed, hazard phases, severity and world positions. |
+| `aero.Anomaly clear` | Removes the current manually triggered event. The seeded hazards continue their own lifecycles. |
+
+Use `here` or `zone` for any of the four hazards. A remote zone can take a moment to stream in. `status` reports a pending load, and `clear` cancels it. Each new manual event replaces the previous manual event once the new site is ready. The trainer starts the event at peak so you can test its sensors immediately. The weather command changes precipitation and the atmosphere. Use the hazard command when you want an actual slide or flood footprint in the scene.
+
+### 4. Connect the API, sensor watcher and dashboard
+
+Unreal can play by itself. To see the flight on the operator dashboard, keep three additional PowerShell tabs open. In a fresh checkout, create the Python environment and install the dashboard dependencies once.
+
+~~~powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e .\packages\schemas -e .\python
+npm.cmd ci --prefix dashboard
+~~~
+
+**Tab A — API.** Start this first. These commands use the local SQLite backend and a dedicated lab database. Wait for `Application startup complete`.
+
+~~~powershell
+New-Item -ItemType Directory -Force .\data | Out-Null
+Remove-Item Env:DATABASE_URL -ErrorAction SilentlyContinue
+$env:AEROSENTINEL_DB_PATH = Join-Path $PWD 'data\darjeeling-lab.sqlite3'
+.\.venv\Scripts\python.exe -m uvicorn aerosentinel.api.app:app --host 127.0.0.1 --port 8000
+~~~
+
+**Tab B — sensor watcher.** Point it at the directory from step 2. Leave it running while you fly. The checkpoint lets you stop and restart it against the same database.
+
+~~~powershell
+New-Item -ItemType Directory -Force .\unreal\AeroSentineal\Saved\DarjeelingLab | Out-Null
+.\.venv\Scripts\python.exe .\scripts\ingest_unreal_records.py --watch --data .\unreal\AeroSentineal\Saved\DarjeelingLab --region-id darjeeling-live --state-file .\data\darjeeling-lab-checkpoint.json
+~~~
+
+**Tab C — dashboard.** Start Vite and open [the operator dashboard](http://127.0.0.1:5173). In **Overview → Monitoring region**, enter `darjeeling-live` and submit. The first accepted measurement creates the region. The API also has an [interactive endpoint explorer](http://127.0.0.1:8000/docs).
+
+~~~powershell
+npm.cmd --prefix dashboard run dev -- --host 127.0.0.1 --strictPort --config vite.config.ts
+~~~
+
+**Tab D — inspect a flight.** Use a free prompt while the other tabs run. The first request checks the server. The second shows measured rainfall and its timestamp. The third shows statistical anomalies calculated from recent readings in each zone.
+
+~~~powershell
+Invoke-RestMethod 'http://127.0.0.1:8000/health'
+Invoke-RestMethod 'http://127.0.0.1:8000/regions/darjeeling-live/observations?sensor=rainfall&limit=5' | ConvertTo-Json -Depth 6
+Invoke-RestMethod 'http://127.0.0.1:8000/regions/darjeeling-live/anomalies' | ConvertTo-Json -Depth 5
+~~~
+
+If a tab is printing service logs, **Ctrl+C** stops that service and returns the prompt. **Up Arrow** recalls its last command. If the Unreal watcher shows zero files after several samples, check whether you launched the editor with the step 2 switch. A regular double-click writes to `Simulation\Datasets`. A new play session also restarts the simulation clock at June 1, 2026. For an isolated comparison across sessions, use a new dataset directory, database and matching checkpoint together.
+
+### 5. Trigger a measurable anomaly entirely from PowerShell
+
+Keep Tab A running and enter these in Tab D. Each drill posts eight timestamped observations into a fresh training zone, then prints the API's actual anomaly methods and scores. The rain drill moves from roughly 1 mm/h to 32 mm/h. The flood drill moves from roughly 0.10 m of water to 0.90 m.
+
+~~~powershell
+.\.venv\Scripts\python.exe .\scripts\simulate_anomaly.py rain
+.\.venv\Scripts\python.exe .\scripts\simulate_anomaly.py flood
+~~~
+
+Use `darjeeling-drill` in the dashboard to inspect these synthetic readings. Use `darjeeling-live` for the drone. An Unreal hazard is a scene event. A dashboard anomaly is a statistical change in sensors that sampled a zone. For instance, a flood on the far side of the map may be visible well before the drone measures it.
+
+### 6. Measure lag and tune one feature at a time
+
+In the **Unreal console**, run `stat unit` and `stat unitgraph`. Fly the same stretch in the same weather for each comparison. Compare **Game** (game-thread milliseconds), **Draw** (render-thread milliseconds) and **GPU**. A 30 FPS budget is about 33 ms per frame. A 60 FPS budget is about 16.7 ms. [Epic's stat command reference](https://dev.epicgames.com/documentation/en-us/unreal-engine/stat-commands-in-unreal-engine?application_version=5.8)
+
+| Unreal command | Experiment |
+|---|---|
+| `aero.CameraFrames 0` | Removes both camera scene renders and PNG writes. Scalar readings and enabled camera metadata continue. Compare with `aero.CameraFrames 1` on the same route. |
+| `aero.RainDetail 0` | Measures the cost of the ground splashes during a storm. Restore them with `aero.RainDetail 1`. |
+| `r.ScreenPercentage 70` | Reduces the number of pixels drawn when GPU time is high. Compare with `r.ScreenPercentage 100` at the same window size. |
+| `sg.ShadowQuality 1` | Selects the medium shadow scalability tier for a GPU comparison. Typing `sg.ShadowQuality` alone shows the current value so you can restore it. |
+
+For the flight performance report and soil-water exercise, see [Test a flight and a wet hillside in Unreal](#test-a-flight-and-a-wet-hillside-in-unreal).
+
+### 7. Make your own change and prove it worked
+
+Try changing the rain preset first. In `unreal/AeroSentineal/Source/AeroSentineal/World/AeroWeatherDirector.cpp`, find the `EAeroWeatherPreset::Rain` entry in `BuildDefaultPresets` and change the precipitation argument from `6.0f` to `12.0f`. If the placed Weather Director has a saved **Presets** override, edit its Rain entry in **Details**. Rebuild C++ using step 1, reopen the level, and enter `aero.Weather rain`. The console reports the target, and the Tab D rainfall query shows noisy measurements around it after the blend.
+
+To reshape the scenery, edit `BuildRidges` or `PlantRows` in `World/AeroHighlandLandscape.cpp`. For shorter or longer raindrops, open `/Game/AeroSentinel/VFX/M_AeroRainStreak` in the Material Editor and change the default value of `MonsoonStreakLength` (currently `0.085`). Ground splashes have their own material at `/Game/AeroSentinel/World/Highlands/M_MonsoonImpacts`. After a material edit, click **Apply** and **Save**, then replay the same storm.
+
+To add a hazard command, start in `UAeroDisasterSubsystem::RunAnomalyCommand` and follow the actor through `GetGroundTruthAtLocation` or `GetEnvironmentalDeltaAt` into its sensor. Verify the scene, the exported reading and the API response for the same flight.
+
+## Test a flight and a wet hillside in Unreal
+
+### 1. Open the training map
+
+Use the Win64 build and map launch commands in [steps 1 and 2 above](#play-the-darjeeling-highlands-on-windows). The map is **L_AeroValley** in the project under `unreal\AeroSentineal`. Choose **Play → Selected Viewport** and let the drone take off. The API and dashboard are optional for both exercises. In the playing viewport, press the backtick key below Esc, type one command, then press Enter. **Window → Output Log** keeps console responses visible.
+
+### 2. Compare two flights on the same route
+
+1. Before pressing Play for the first comparison flight, enter `aero.CameraFrames 1` in the editor's Output Log command box. Start Play, enter `aero.Weather storm` at takeoff, and keep the same drone view for about a minute. For timing across flights, use the simulation seconds shown by `aero.Soil status`. Keep window size, scalability, and route the same.
+2. Enter `aero.FlightReport` while airborne. The console shows mean and p95 frame time, both cameras' saved and skipped images, and the JSON path. Press **Esc** at your chosen simulation time to finish. A natural landing also closes the report, and the next takeoff creates a new file.
+3. Before the next Play, enter `aero.CameraFrames 0` in the editor command box. Repeat the same storm, route, and duration. Press **Esc**, then restore `aero.CameraFrames 1` for future sessions.
+4. Open **PowerShell** in the repository root and run the following. Choose rows by start time and end reason if several flights have landed.
+
+~~~powershell
+$reports = Get-ChildItem .\unreal\AeroSentineal\Saved\FlightReports\*.json |
+    ForEach-Object { Get-Content -Raw $_.FullName | ConvertFrom-Json } |
+    Sort-Object started_utc -Descending
+$reports | Select-Object -First 4 started_utc, end_reason, status, frame_intervals, mean_frame_ms, p95_frame_ms
+$reports[0].cameras | ConvertTo-Json -Depth 4
+$reports[0].sensor_samples
+~~~
+
+`p95_frame_ms` is the frame interval at the 95th percentile of elapsed play-world frame times. A smaller value means smoother delivery on that run. It includes game, rendering and editor delays. Frame statistics need at least two observed frames. Compare the same hardware and settings after shaders have warmed up. Each camera's `requested` count equals `png_saved + failed + pending + all skipped counts`. The `skipped` object records reasons such as disabled frames, backpressure, or multiple captures due in one frame. `sensor_samples` counts samples taken, including camera annotations when enabled. With cameras off, scalar sensor counts should still rise. An active snapshot can have pending images. A closed report marked `draining` updates after the last outstanding export completes.
+
+### 3. Watch rain accumulate and the hillside dry
+
+1. Start a fresh Play session. Run `aero.Weather clear`, then `aero.Soil status`. Read the simulation time and the slope and gully stores in millimetres. A fresh dry flight starts near zero.
+2. Enter `aero.Weather storm`. Check `aero.Soil status` after roughly 30 and 90 **simulation seconds**. Both stores should rise. Look down at the planted slopes near the dock or in the Hilly zone. In Selected Viewport, **F8** releases the editor camera. Hold the right mouse button and use **W/A/S/D** to move toward the tea rows. Leave the simulation playing to see the soil darken along the rows and their drainage channel.
+3. Enter `aero.Weather clear`. Wait about 5 simulation seconds for the weather blend, then read the stores. Check again 30 and 60 simulation seconds later. The slope drains first. The gully also receives water draining from the slope, so it can keep filling briefly after the rain stops. The ground stays visibly wet while stored water remains.
+4. For a landslide drill, start a fresh session and enter `aero.Soil slide on` **before** the storm. Hold the default storm for about 90 simulation seconds. Once the slope holds at least 0.25 mm for 12 continuous simulation seconds and the Hilly plot has loaded terrain, the Output Log records **Sustained soil wetness triggered a hillside landslide**. Use `aero.Anomaly status` to inspect the hazard. The soil trigger starts off in each play world. `aero.Soil slide off` stops further soil-triggered slides. Seeded and manual hazards can also be present.
+5. To inspect drone measurements, fly over a tea plot or the Hilly zone. The exported `soil_moisture` block records `surface_store`, `retained_water_mm`, ground truth and the noisy measurement when available. `aero.Soil status` lets you check both fixed locations even when the drone is elsewhere. The stores represent a shallow surface layer with accelerated drainage for training.
 
 ## Repository Layout
 

@@ -1,0 +1,191 @@
+{
+  "$defs": {
+    "AdaptiveWeights": {
+      "additionalProperties": false,
+      "properties": {
+        "revisit": {
+          "default": 1,
+          "maximum": 10,
+          "minimum": 0,
+          "title": "Revisit",
+          "type": "number"
+        },
+        "risk": {
+          "default": 2,
+          "maximum": 10,
+          "minimum": 0,
+          "title": "Risk",
+          "type": "number"
+        },
+        "change": {
+          "default": 1,
+          "maximum": 10,
+          "minimum": 0,
+          "title": "Change",
+          "type": "number"
+        },
+        "uncertainty": {
+          "default": 1,
+          "maximum": 10,
+          "minimum": 0,
+          "title": "Uncertainty",
+          "type": "number"
+        },
+        "verification": {
+          "default": 2,
+          "maximum": 10,
+          "minimum": 0,
+          "title": "Verification",
+          "type": "number"
+        },
+        "travel": {
+          "default": 1,
+          "maximum": 10,
+          "minimum": 0,
+          "title": "Travel",
+          "type": "number"
+        },
+        "energy": {
+          "default": 1,
+          "maximum": 10,
+          "minimum": 0,
+          "title": "Energy",
+          "type": "number"
+        },
+        "commitment_s": {
+          "default": 20,
+          "maximum": 300,
+          "minimum": 1,
+          "title": "Commitment S",
+          "type": "integer"
+        }
+      },
+      "title": "AdaptiveWeights",
+      "type": "object"
+    },
+    "GeoPoint": {
+      "additionalProperties": false,
+      "description": "WGS84 position. alt_m is metres above ground level (AGL) unless stated.",
+      "properties": {
+        "lat": {
+          "maximum": 90,
+          "minimum": -90,
+          "title": "Lat",
+          "type": "number"
+        },
+        "lon": {
+          "maximum": 180,
+          "minimum": -180,
+          "title": "Lon",
+          "type": "number"
+        },
+        "alt_m": {
+          "default": 0.0,
+          "title": "Alt M",
+          "type": "number"
+        }
+      },
+      "required": [
+        "lat",
+        "lon"
+      ],
+      "title": "GeoPoint",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "drone_id": {
+      "default": "DRN-001",
+      "pattern": "^[A-Za-z0-9_-]{1,80}$",
+      "title": "Drone Id",
+      "type": "string"
+    },
+    "objective": {
+      "default": "Monitor the scenario area",
+      "maxLength": 1000,
+      "title": "Objective",
+      "type": "string"
+    },
+    "strategy": {
+      "default": "fixed",
+      "enum": [
+        "fixed",
+        "adaptive"
+      ],
+      "title": "Strategy",
+      "type": "string"
+    },
+    "waypoints": {
+      "items": {
+        "$ref": "#/$defs/GeoPoint"
+      },
+      "maxItems": 500,
+      "title": "Waypoints",
+      "type": "array"
+    },
+    "speed_mps": {
+      "default": 10,
+      "maximum": 30,
+      "minimum": 1,
+      "title": "Speed Mps",
+      "type": "number"
+    },
+    "altitude_agl_m": {
+      "default": 30,
+      "maximum": 120,
+      "minimum": 5,
+      "title": "Altitude Agl M",
+      "type": "number"
+    },
+    "reserve_pct": {
+      "default": 20,
+      "maximum": 90,
+      "minimum": 0,
+      "title": "Reserve Pct",
+      "type": "number"
+    },
+    "initial_battery_pct": {
+      "default": 100,
+      "exclusiveMinimum": 0,
+      "maximum": 100,
+      "title": "Initial Battery Pct",
+      "type": "number"
+    },
+    "investigation_dwell_s": {
+      "default": 15,
+      "maximum": 120,
+      "minimum": 1,
+      "title": "Investigation Dwell S",
+      "type": "integer"
+    },
+    "automatic_investigation": {
+      "default": false,
+      "title": "Automatic Investigation",
+      "type": "boolean"
+    },
+    "adaptive": {
+      "$ref": "#/$defs/AdaptiveWeights"
+    },
+    "detector": {
+      "default": "threshold",
+      "enum": [
+        "threshold",
+        "yolo"
+      ],
+      "title": "Detector",
+      "type": "string"
+    },
+    "risk_model": {
+      "default": "baseline",
+      "enum": [
+        "baseline",
+        "lstm"
+      ],
+      "title": "Risk Model",
+      "type": "string"
+    }
+  },
+  "title": "MissionPlan",
+  "type": "object"
+}

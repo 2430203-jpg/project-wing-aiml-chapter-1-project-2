@@ -5,12 +5,12 @@
   "level": "/Game/AeroSentinel/World/Levels/L_AeroValley",
   "geo": {
     "geographic_crs": "EPSG:4326",
-    "projected_crs": "EPSG:32631",
+    "projected_crs": "EPSG:32645",
     "planet_shape": "FlatPlanet",
     "origin": {
-      "latitude": 46.4813,
-      "longitude": 6.9104,
-      "altitude_m": 380.0
+      "latitude": 27.05,
+      "longitude": 88.26,
+      "altitude_m": 1800.0
     },
     "region": {
       "extent_m": [
@@ -19,21 +19,21 @@
       ],
       "engine_bounds_cm": [
         0.0,
-        2016.0,
+        201600.0,
         0.0,
-        2016.0
+        201600.0
       ],
       "surface_z_m": [
         20.69,
         123.11
       ],
       "surface_altitude_asl_m": [
-        400.69,
-        503.11
+        1820.69,
+        1923.11
       ]
     },
     "units": "unreal_uu_is_centimetre",
-    "note": "Unreal world origin (0,0,0) is the south-west corner of the region and maps to origin latitude/longitude/altitude_m. Round trip is exact to 0.000001 m."
+    "note": "Default play profile. Terrain is synthetic. The authored map, archived records and terrain_profile.json use the original 380 m origin (46.4813 N, 6.9104 E, EPSG:32631). Add 1420 m to archived terrain_profile.json heights for this profile."
   },
   "time": {
     "start_utc": "2026-06-01T06:00:00.000Z",

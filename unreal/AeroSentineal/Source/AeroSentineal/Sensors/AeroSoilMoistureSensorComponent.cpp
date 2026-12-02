@@ -8,6 +8,7 @@
 #include "Disaster/AeroDisasterSubsystem.h"
 #include "Sensors/AeroRecordWriter.h"
 #include "World/AeroWeatherDirector.h"
+#include "World/AeroHighlandLandscape.h"
 
 namespace
 {
@@ -45,12 +46,22 @@ void UAeroSoilMoistureSensorComponent::CaptureSample(double SimulationSeconds)
 	}
 
 	const float FloodContribution = FMath::Clamp(FloodTruth.WaterDepthCm / 1000.0f, 0.0f, 1.0f);
+	bool bGully = false;
+	double StoredMm = 0, Wetness = 0;
+	const auto* Hills = AAeroHighlandLandscape::ForWorld(GetWorld());
+	const bool bRetained = Hills && Hills->SampleSurfaceWater(GetComponentLocation(), bGully, StoredMm, Wetness);
+	const float RainContribution = bRetained ? (1 - DrySoilFraction) * Wetness : RainfallMmPerHour * RainSaturationGainPerMm;
 	const float GroundTruthMoisture = FMath::Clamp(
-		DrySoilFraction + RainfallMmPerHour * RainSaturationGainPerMm + FloodContribution * 0.5f,
+		DrySoilFraction + RainContribution + FloodContribution * 0.5f,
 		0.0f, 1.0f);
 	const bool bDropped = AeroRecord::DeterministicFraction(SampleCount, SimulationSeconds, SaltDropout) < DropoutProbability;
 
 	TSharedRef<FJsonObject> Soil = MakeShared<FJsonObject>();
+	if (bRetained)
+	{
+		Soil->SetStringField(TEXT("surface_store"), bGully ? TEXT("gully") : TEXT("slope"));
+		Soil->SetNumberField(TEXT("retained_water_mm"), StoredMm);
+	}
 	Soil->SetBoolField(TEXT("dropout"), bDropped);
 	Soil->SetNumberField(TEXT("soil_moisture_fraction_ground_truth"), GroundTruthMoisture);
 	Soil->SetNumberField(TEXT("rainfall_mm_per_hour_ground_truth"), RainfallMmPerHour);

@@ -1,0 +1,722 @@
+{
+  "$defs": {
+    "AdaptiveWeights": {
+      "additionalProperties": false,
+      "properties": {
+        "revisit": {
+          "default": 1,
+          "maximum": 10,
+          "minimum": 0,
+          "title": "Revisit",
+          "type": "number"
+        },
+        "risk": {
+          "default": 2,
+          "maximum": 10,
+          "minimum": 0,
+          "title": "Risk",
+          "type": "number"
+        },
+        "change": {
+          "default": 1,
+          "maximum": 10,
+          "minimum": 0,
+          "title": "Change",
+          "type": "number"
+        },
+        "uncertainty": {
+          "default": 1,
+          "maximum": 10,
+          "minimum": 0,
+          "title": "Uncertainty",
+          "type": "number"
+        },
+        "verification": {
+          "default": 2,
+          "maximum": 10,
+          "minimum": 0,
+          "title": "Verification",
+          "type": "number"
+        },
+        "travel": {
+          "default": 1,
+          "maximum": 10,
+          "minimum": 0,
+          "title": "Travel",
+          "type": "number"
+        },
+        "energy": {
+          "default": 1,
+          "maximum": 10,
+          "minimum": 0,
+          "title": "Energy",
+          "type": "number"
+        },
+        "commitment_s": {
+          "default": 20,
+          "maximum": 300,
+          "minimum": 1,
+          "title": "Commitment S",
+          "type": "integer"
+        }
+      },
+      "title": "AdaptiveWeights",
+      "type": "object"
+    },
+    "BoundingBox": {
+      "additionalProperties": false,
+      "properties": {
+        "south": {
+          "maximum": 90,
+          "minimum": -90,
+          "title": "South",
+          "type": "number"
+        },
+        "west": {
+          "maximum": 180,
+          "minimum": -180,
+          "title": "West",
+          "type": "number"
+        },
+        "north": {
+          "maximum": 90,
+          "minimum": -90,
+          "title": "North",
+          "type": "number"
+        },
+        "east": {
+          "maximum": 180,
+          "minimum": -180,
+          "title": "East",
+          "type": "number"
+        }
+      },
+      "required": [
+        "south",
+        "west",
+        "north",
+        "east"
+      ],
+      "title": "BoundingBox",
+      "type": "object"
+    },
+    "GeoPoint": {
+      "additionalProperties": false,
+      "description": "WGS84 position. alt_m is metres above ground level (AGL) unless stated.",
+      "properties": {
+        "lat": {
+          "maximum": 90,
+          "minimum": -90,
+          "title": "Lat",
+          "type": "number"
+        },
+        "lon": {
+          "maximum": 180,
+          "minimum": -180,
+          "title": "Lon",
+          "type": "number"
+        },
+        "alt_m": {
+          "default": 0.0,
+          "title": "Alt M",
+          "type": "number"
+        }
+      },
+      "required": [
+        "lat",
+        "lon"
+      ],
+      "title": "GeoPoint",
+      "type": "object"
+    },
+    "HazardDefinition": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "flood",
+            "fire"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "location": {
+          "$ref": "#/$defs/GeoPoint"
+        },
+        "trigger_s": {
+          "default": 60,
+          "maximum": 3600,
+          "minimum": 0,
+          "title": "Trigger S",
+          "type": "integer"
+        },
+        "development_s": {
+          "default": 180,
+          "maximum": 3600,
+          "minimum": 0,
+          "title": "Development S",
+          "type": "integer"
+        },
+        "peak_s": {
+          "default": 120,
+          "maximum": 3600,
+          "minimum": 0,
+          "title": "Peak S",
+          "type": "integer"
+        },
+        "recession_s": {
+          "default": 120,
+          "maximum": 3600,
+          "minimum": 0,
+          "title": "Recession S",
+          "type": "integer"
+        },
+        "radius_m": {
+          "default": 160,
+          "exclusiveMinimum": 0,
+          "maximum": 5000,
+          "title": "Radius M",
+          "type": "number"
+        },
+        "peak_depth_m": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 20,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Peak Depth M"
+        },
+        "peak_intensity": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 1,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Peak Intensity"
+        }
+      },
+      "required": [
+        "kind",
+        "location"
+      ],
+      "title": "HazardDefinition",
+      "type": "object"
+    },
+    "JsonValue": {},
+    "MissionPlan": {
+      "additionalProperties": false,
+      "properties": {
+        "drone_id": {
+          "default": "DRN-001",
+          "pattern": "^[A-Za-z0-9_-]{1,80}$",
+          "title": "Drone Id",
+          "type": "string"
+        },
+        "objective": {
+          "default": "Monitor the scenario area",
+          "maxLength": 1000,
+          "title": "Objective",
+          "type": "string"
+        },
+        "strategy": {
+          "default": "fixed",
+          "enum": [
+            "fixed",
+            "adaptive"
+          ],
+          "title": "Strategy",
+          "type": "string"
+        },
+        "waypoints": {
+          "items": {
+            "$ref": "#/$defs/GeoPoint"
+          },
+          "maxItems": 500,
+          "title": "Waypoints",
+          "type": "array"
+        },
+        "speed_mps": {
+          "default": 10,
+          "maximum": 30,
+          "minimum": 1,
+          "title": "Speed Mps",
+          "type": "number"
+        },
+        "altitude_agl_m": {
+          "default": 30,
+          "maximum": 120,
+          "minimum": 5,
+          "title": "Altitude Agl M",
+          "type": "number"
+        },
+        "reserve_pct": {
+          "default": 20,
+          "maximum": 90,
+          "minimum": 0,
+          "title": "Reserve Pct",
+          "type": "number"
+        },
+        "initial_battery_pct": {
+          "default": 100,
+          "exclusiveMinimum": 0,
+          "maximum": 100,
+          "title": "Initial Battery Pct",
+          "type": "number"
+        },
+        "investigation_dwell_s": {
+          "default": 15,
+          "maximum": 120,
+          "minimum": 1,
+          "title": "Investigation Dwell S",
+          "type": "integer"
+        },
+        "automatic_investigation": {
+          "default": false,
+          "title": "Automatic Investigation",
+          "type": "boolean"
+        },
+        "adaptive": {
+          "$ref": "#/$defs/AdaptiveWeights"
+        },
+        "detector": {
+          "default": "threshold",
+          "enum": [
+            "threshold",
+            "yolo"
+          ],
+          "title": "Detector",
+          "type": "string"
+        },
+        "risk_model": {
+          "default": "baseline",
+          "enum": [
+            "baseline",
+            "lstm"
+          ],
+          "title": "Risk Model",
+          "type": "string"
+        }
+      },
+      "title": "MissionPlan",
+      "type": "object"
+    },
+    "ScenarioDefinition": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": "aero.scenario/1",
+          "default": "aero.scenario/1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "id": {
+          "pattern": "^[A-Za-z0-9_-]{1,80}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "revision": {
+          "default": 1,
+          "minimum": 1,
+          "title": "Revision",
+          "type": "integer"
+        },
+        "name": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "description": {
+          "default": "",
+          "maxLength": 3000,
+          "title": "Description",
+          "type": "string"
+        },
+        "seed": {
+          "default": 42,
+          "maximum": 2147483647,
+          "minimum": 0,
+          "title": "Seed",
+          "type": "integer"
+        },
+        "region_id": {
+          "default": "river-valley",
+          "pattern": "^[A-Za-z0-9_-]{1,80}$",
+          "title": "Region Id",
+          "type": "string"
+        },
+        "bounds": {
+          "$ref": "#/$defs/BoundingBox"
+        },
+        "zone_rows": {
+          "default": 3,
+          "maximum": 5,
+          "minimum": 1,
+          "title": "Zone Rows",
+          "type": "integer"
+        },
+        "zone_cols": {
+          "default": 3,
+          "maximum": 5,
+          "minimum": 1,
+          "title": "Zone Cols",
+          "type": "integer"
+        },
+        "hazard_zones": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 25,
+          "title": "Hazard Zones",
+          "type": "array"
+        },
+        "hazards": {
+          "items": {
+            "$ref": "#/$defs/HazardDefinition"
+          },
+          "maxItems": 12,
+          "title": "Hazards",
+          "type": "array"
+        },
+        "weather": {
+          "$ref": "#/$defs/WeatherDefinition"
+        },
+        "sensors": {
+          "additionalProperties": {
+            "$ref": "#/$defs/SensorConfiguration"
+          },
+          "propertyNames": {
+            "$ref": "#/$defs/SensorType"
+          },
+          "title": "Sensors",
+          "type": "object"
+        },
+        "duration_s": {
+          "default": 480,
+          "maximum": 3600,
+          "minimum": 10,
+          "title": "Duration S",
+          "type": "integer"
+        },
+        "speed_multiplier": {
+          "default": 20,
+          "enum": [
+            1,
+            2,
+            5,
+            10,
+            20,
+            50
+          ],
+          "title": "Speed Multiplier",
+          "type": "integer"
+        },
+        "evaluation_only": {
+          "default": false,
+          "title": "Evaluation Only",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "bounds"
+      ],
+      "title": "ScenarioDefinition",
+      "type": "object"
+    },
+    "SensorConfiguration": {
+      "additionalProperties": false,
+      "properties": {
+        "interval_s": {
+          "default": 5,
+          "maximum": 300,
+          "minimum": 1,
+          "title": "Interval S",
+          "type": "integer"
+        },
+        "noise_sd": {
+          "default": 0,
+          "maximum": 200,
+          "minimum": 0,
+          "title": "Noise Sd",
+          "type": "number"
+        },
+        "bias": {
+          "default": 0,
+          "maximum": 200,
+          "minimum": -200,
+          "title": "Bias",
+          "type": "number"
+        },
+        "dropout": {
+          "default": 0,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Dropout",
+          "type": "number"
+        },
+        "outage_start_s": {
+          "anyOf": [
+            {
+              "maximum": 3600,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Outage Start S"
+        },
+        "outage_end_s": {
+          "anyOf": [
+            {
+              "maximum": 3600,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Outage End S"
+        },
+        "stale_intervals": {
+          "default": 2,
+          "maximum": 10,
+          "minimum": 1,
+          "title": "Stale Intervals",
+          "type": "number"
+        },
+        "jump_limit": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Jump Limit"
+        },
+        "stuck_samples": {
+          "default": 6,
+          "maximum": 100,
+          "minimum": 3,
+          "title": "Stuck Samples",
+          "type": "integer"
+        }
+      },
+      "title": "SensorConfiguration",
+      "type": "object"
+    },
+    "SensorType": {
+      "enum": [
+        "rgb",
+        "thermal",
+        "water_level",
+        "rainfall",
+        "soil_moisture",
+        "weather",
+        "gas",
+        "telemetry"
+      ],
+      "title": "SensorType",
+      "type": "string"
+    },
+    "WeatherDefinition": {
+      "additionalProperties": false,
+      "properties": {
+        "preset": {
+          "default": "clear",
+          "enum": [
+            "clear",
+            "storm",
+            "dry_wind"
+          ],
+          "title": "Preset",
+          "type": "string"
+        },
+        "rainfall_mm_h": {
+          "anyOf": [
+            {
+              "maximum": 300,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rainfall Mm H"
+        },
+        "wind_speed_mps": {
+          "anyOf": [
+            {
+              "maximum": 70,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Wind Speed Mps"
+        },
+        "air_temperature_c": {
+          "anyOf": [
+            {
+              "maximum": 60,
+              "minimum": -60,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Air Temperature C"
+        },
+        "end_wind_speed_mps": {
+          "anyOf": [
+            {
+              "maximum": 70,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "End Wind Speed Mps"
+        }
+      },
+      "title": "WeatherDefinition",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "aero.benchmark/1",
+      "default": "aero.benchmark/1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "id": {
+      "pattern": "^[A-Za-z0-9_-]{1,80}$",
+      "title": "Id",
+      "type": "string"
+    },
+    "scenario": {
+      "$ref": "#/$defs/ScenarioDefinition"
+    },
+    "additional_scenarios": {
+      "items": {
+        "$ref": "#/$defs/ScenarioDefinition"
+      },
+      "maxItems": 4,
+      "title": "Additional Scenarios",
+      "type": "array"
+    },
+    "seeds": {
+      "items": {
+        "type": "integer"
+      },
+      "title": "Seeds",
+      "type": "array"
+    },
+    "plans": {
+      "items": {
+        "$ref": "#/$defs/MissionPlan"
+      },
+      "title": "Plans",
+      "type": "array"
+    },
+    "run_ids": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Run Ids",
+      "type": "array"
+    },
+    "status": {
+      "default": "queued",
+      "enum": [
+        "queued",
+        "running",
+        "completed",
+        "failed"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+    },
+    "finished_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Finished At"
+    },
+    "results": {
+      "items": {
+        "additionalProperties": {
+          "$ref": "#/$defs/JsonValue"
+        },
+        "type": "object"
+      },
+      "title": "Results",
+      "type": "array"
+    },
+    "failure": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Failure"
+    }
+  },
+  "required": [
+    "scenario",
+    "seeds",
+    "plans"
+  ],
+  "title": "BenchmarkResult",
+  "type": "object"
+}

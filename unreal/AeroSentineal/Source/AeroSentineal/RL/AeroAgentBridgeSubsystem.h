@@ -70,9 +70,10 @@ protected:
 
 	AAeroDronePawn* ResolveDrone();
 
-	void WriteObservation(int32 Step);
+	void WriteObservation(int32 Step, const FString& Error = FString());
+	void WriteHeartbeat(AAeroDronePawn& Drone);
 
-	void CompletePendingStep();
+	void ReleaseClock();
 
 	FString SessionId;
 
@@ -91,16 +92,26 @@ private:
 
 	bool bBridgeEnabled = false;
 
-	/** Tick count of the action file when it was last applied, so one write is applied exactly once. */
-	int64 LastActionStamp = 0;
+	/** Contents consumed from the action file. Rapid writes may share a filesystem timestamp. */
+	FString LastActionPayload;
 
 	int32 StepIndex = 0;
 
-	bool bStepPending = false;
+	FString OwnerToken;
+	FString InstanceId;
+	FString ManagedRunId;
+	FString CommandId;
+	double LastHeartbeatSeconds = -100.0;
+	bool bTargetReached = false;
+	float ManagedSpeedMultiplier = 1.0f;
+	float LastManagedStepSeconds = 0.05f;
+	TMap<FString, int32> CaptureBaselines;
 
-	double StepStartSimulationSeconds = 0.0;
+	double LastExchangeRealSeconds = 0.0;
+	FDateTime LastExchangeUtc;
+	FString ExpiredManagedSession;
 
-	int32 PendingStep = 0;
+	TArray<FString> UnsupportedScenarioParameters;
 
 	TWeakObjectPtr<AAeroDronePawn> CachedDrone;
 

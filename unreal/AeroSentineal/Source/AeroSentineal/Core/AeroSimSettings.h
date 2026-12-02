@@ -4,7 +4,10 @@
 
 #include "CoreMinimal.h"
 #include "Engine/DeveloperSettings.h"
+#include "UObject/SoftObjectPtr.h"
 #include "AeroSimSettings.generated.h"
+
+class AAeroDisasterActor;
 
 /**
  * Project-wide configuration for the AeroSentinel simulation.
@@ -31,6 +34,12 @@ public:
 	UPROPERTY(config, EditAnywhere, BlueprintReadOnly, Category = "Data")
 	FString DroneId = TEXT("DRN-001");
 
+	UPROPERTY(config, EditAnywhere, Category = "Scenario")
+	TSoftClassPtr<AAeroDisasterActor> FloodActorClass;
+
+	UPROPERTY(config, EditAnywhere, Category = "Scenario")
+	TSoftClassPtr<AAeroDisasterActor> FireActorClass;
+
 	// ---------------------------------------------------------------- Time
 
 	/** Simulation seconds advanced per real second at start-up (e.g. 60 = one minute per second). */
@@ -52,11 +61,15 @@ public:
 
 	// ---------------------------------------------------------------- Geo
 
-	/** WGS84 latitude of the Unreal world origin. Must match the level's GeoReferencingSystem actor. */
+	/** Use the Darjeeling training landscape and geographic origin when playing L_AeroValley. */
+	UPROPERTY(config, EditAnywhere, BlueprintReadOnly, Category = "Geo")
+	bool bDarjeelingHighlands = true;
+
+	/** WGS84 latitude of the training landscape's origin. */
 	UPROPERTY(config, EditAnywhere, BlueprintReadOnly, Category = "Geo")
 	double OriginLatitude = 0.0;
 
-	/** WGS84 longitude of the Unreal world origin. Must match the level's GeoReferencingSystem actor. */
+	/** WGS84 longitude of the training landscape's origin. */
 	UPROPERTY(config, EditAnywhere, BlueprintReadOnly, Category = "Geo")
 	double OriginLongitude = 0.0;
 

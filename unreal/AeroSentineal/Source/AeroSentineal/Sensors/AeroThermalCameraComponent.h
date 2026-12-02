@@ -64,12 +64,9 @@ public:
 	float GetLastMeasuredAmbientC() const { return LastMeasuredAmbientC; }
 
 protected:
-	virtual void WriteFrameToDisk(const FString& Directory, const FString& BaseFileName) override;
+	virtual void ConfigureFrame(FImageWriteTask& Image) const override;
 
 	virtual void AddSensorFields(TSharedRef<class FJsonObject> Root, double SimulationSeconds) const override;
-
-	/** Luminance 0..1 -> palette colour. */
-	FLinearColor MapLuminanceToPalette(float Luminance) const;
 
 	mutable float LastMeasuredAmbientC = 0.0f;
 };

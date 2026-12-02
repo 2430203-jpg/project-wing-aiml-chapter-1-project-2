@@ -7,8 +7,8 @@ from collections.abc import Iterable
 from aerosentinel_schemas import Alert, Observation, RiskScore
 
 from aerosentinel.intelligence.alerts import AlertEngine
-from aerosentinel.intelligence.risk import BaselineRiskModel
-from aerosentinel.perception.detection import ThresholdDetector
+from aerosentinel.intelligence.risk import DEFAULT_SOIL_MOISTURE, BaselineRiskModel
+from aerosentinel.perception.detection import Detector, ThresholdDetector
 from aerosentinel.perception.measurement import measure
 from aerosentinel.storage.repository import Repository
 
@@ -33,7 +33,7 @@ class ObservationProcessor:
         self,
         repository: Repository,
         *,
-        detector: ThresholdDetector | None = None,
+        detector: Detector | None = None,
         risk_model: BaselineRiskModel | None = None,
         alerts: AlertEngine | None = None,
     ) -> None:
@@ -42,11 +42,20 @@ class ObservationProcessor:
         self.risk_model = risk_model or BaselineRiskModel()
         self.alerts = alerts or AlertEngine(repository)
 
-    def process(self, observations: list[Observation]) -> tuple[list[RiskScore], list[Alert]]:
+    def process(
+        self, observations: list[Observation], *, inference_errors: list[dict[str, str]] | None = None,
+    ) -> tuple[list[RiskScore], list[Alert]]:
         created_alerts: dict[str, Alert] = {}
         zones = {(item.region_id, item.zone_id) for item in observations}
         for observation in observations:
-            for detection in self.detector.detect(observation):
+            try:
+                detections = self.detector.detect(observation)
+            except Exception as exc:
+                if inference_errors is None:
+                    raise
+                inference_errors.append({"observation_id": observation.id, "reason": str(exc)})
+                continue
+            for detection in detections:
                 alert = self.alerts.on_detection(
                     detection,
                     observation.region_id,
@@ -94,7 +103,7 @@ class ObservationProcessor:
                 region_id,
                 zone_id,
                 latest.timestamp,
-                soil_moisture=soil if soil is not None else 0.3,
+                soil_moisture=soil if soil is not None else DEFAULT_SOIL_MOISTURE,
                 rain_mm_h=rainfall if rainfall is not None else 0.0,
                 level_slope_m_per_day=level_slope,
             )

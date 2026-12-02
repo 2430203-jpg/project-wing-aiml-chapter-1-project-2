@@ -19,7 +19,7 @@ class Repository(Protocol):
     def observations(self, zone_id: str, *, sensor: str | None = None) -> list[Observation]: ...
     def observations_for_region(
         self, region_id: str, *, zone_id: str | None = None,
-        sensor: str | None = None, limit: int = 100,
+        sensor: str | None = None, patrol_id: str | None = None, limit: int = 100,
     ) -> list[Observation]: ...
     def add_risk(self, risk: RiskScore) -> None: ...
     def latest_risk(self, region_id: str) -> list[RiskScore]: ...
@@ -70,13 +70,14 @@ class InMemoryRepository:
 
     def observations_for_region(
         self, region_id: str, *, zone_id: str | None = None,
-        sensor: str | None = None, limit: int = 100,
+        sensor: str | None = None, patrol_id: str | None = None, limit: int = 100,
     ) -> list[Observation]:
         with self._lock:
             rows = [o for values in self._obs.values() for o in values.values()
                     if o.region_id == region_id
                     and (zone_id is None or o.zone_id == zone_id)
-                    and (sensor is None or o.sensor == sensor)]
+                    and (sensor is None or o.sensor == sensor)
+                    and (patrol_id is None or o.patrol_id == patrol_id)]
         return sorted(rows, key=lambda o: o.timestamp, reverse=True)[:limit]
 
     def add_risk(self, risk: RiskScore) -> None:
@@ -266,7 +267,7 @@ class SQLiteRepository:
 
     def observations_for_region(
         self, region_id: str, *, zone_id: str | None = None,
-        sensor: str | None = None, limit: int = 100,
+        sensor: str | None = None, patrol_id: str | None = None, limit: int = 100,
     ) -> list[Observation]:
         query = "SELECT * FROM observations WHERE region_id = ?"
         params: list[object] = [region_id]
@@ -276,6 +277,9 @@ class SQLiteRepository:
         if sensor is not None:
             query += " AND sensor = ?"
             params.append(getattr(sensor, "value", sensor))
+        if patrol_id is not None:
+            query += " AND patrol_id = ?"
+            params.append(patrol_id)
         query += " ORDER BY ts DESC LIMIT ?"
         params.append(limit)
         return [self._observation(row) for row in self._rows(query, tuple(params))]
@@ -458,7 +462,7 @@ class PostgresRepository:
 
     def observations_for_region(
         self, region_id: str, *, zone_id: str | None = None,
-        sensor: str | None = None, limit: int = 100,
+        sensor: str | None = None, patrol_id: str | None = None, limit: int = 100,
     ) -> list[Observation]:
         where = ["region_id = %s"]
         params: list[object] = [region_id]
@@ -468,6 +472,9 @@ class PostgresRepository:
         if sensor is not None:
             where.append("sensor = %s")
             params.append(getattr(sensor, "value", sensor))
+        if patrol_id is not None:
+            where.append("patrol_id = %s")
+            params.append(patrol_id)
         params.append(limit)
         with self._connect() as conn:
             with conn.cursor() as cur:

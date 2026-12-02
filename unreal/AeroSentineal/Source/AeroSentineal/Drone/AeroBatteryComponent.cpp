@@ -3,18 +3,23 @@
 #include "Drone/AeroBatteryComponent.h"
 
 #include "Core/AeroLog.h"
+#include "Core/AeroSimClockSubsystem.h"
 #include "Drone/AeroDronePawn.h"
+#include "Engine/World.h"
 
 UAeroBatteryComponent::UAeroBatteryComponent()
 {
-	PrimaryComponentTick.bCanEverTick = true;
-	PrimaryComponentTick.TickGroup = TG_PrePhysics;
+	PrimaryComponentTick.bCanEverTick = false;
 }
 
 void UAeroBatteryComponent::BeginPlay()
 {
 	Super::BeginPlay();
 
+	if (UAeroSimClockSubsystem* Clock = GetWorld()->GetSubsystem<UAeroSimClockSubsystem>())
+	{
+		Clock->OnEnergySlice.AddUObject(this, &UAeroBatteryComponent::AdvanceBattery);
+	}
 	// A run always starts with a full pack on the pad.
 	RemainingWh = CapacityWh;
 	bReserveNotified = false;
@@ -24,14 +29,22 @@ void UAeroBatteryComponent::BeginPlay()
 		*GetName(), CapacityWh, ReturnReserveFraction * 100.0f);
 }
 
-void UAeroBatteryComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+void UAeroBatteryComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	if (UAeroSimClockSubsystem* Clock = GetWorld()->GetSubsystem<UAeroSimClockSubsystem>())
+	{
+		Clock->OnEnergySlice.RemoveAll(this);
+	}
+	Super::EndPlay(EndPlayReason);
+}
 
+void UAeroBatteryComponent::AdvanceBattery(float DeltaTime)
+{
 	const AAeroDronePawn* Drone = Cast<AAeroDronePawn>(GetOwner());
 	const EAeroDroneState State = Drone ? Drone->GetDroneState() : EAeroDroneState::Docked;
 
-	const bool bOnPad = (State == EAeroDroneState::Charging || State == EAeroDroneState::Docked);
+	const bool bExternal = Drone && Drone->IsExternalControlActive();
+	const bool bOnPad = !bExternal && (State == EAeroDroneState::Charging || State == EAeroDroneState::Docked);
 
 	if (bOnPad)
 	{
@@ -40,7 +53,7 @@ void UAeroBatteryComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 	}
 	else
 	{
-		switch (State)
+		switch (bExternal ? EAeroDroneState::Patrolling : State)
 		{
 		case EAeroDroneState::TakingOff:
 		case EAeroDroneState::Ascending:

@@ -3,11 +3,14 @@
 #include "Core/AeroSimClockSubsystem.h"
 #include "Core/AeroSimSettings.h"
 #include "Core/AeroLog.h"
+#include "Engine/World.h"
 
 namespace
 {
 	/** A single hitch must not teleport the simulation forward by seconds of sim time. */
 	constexpr float MaxRealDeltaTime = 0.25f;
+	constexpr double MaxSliceSeconds = 0.05;
+	constexpr double MaxFrameAdvanceSeconds = 2.0;
 }
 
 void UAeroSimClockSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -38,13 +41,23 @@ void UAeroSimClockSubsystem::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 
-	if (bPaused || DeltaTime <= 0.0f)
+	if (bPaused || bExternallyStepped || DeltaTime <= 0.0f)
 	{
 		return;
 	}
 
 	const float ClampedRealDelta = FMath::Min(DeltaTime, MaxRealDeltaTime);
-	AdvanceSimulationTime(static_cast<double>(ClampedRealDelta) * static_cast<double>(TimeMultiplier));
+	const double Requested = static_cast<double>(ClampedRealDelta) * TimeMultiplier;
+	if (Requested > MaxFrameAdvanceSeconds || DeltaTime > MaxRealDeltaTime)
+	{
+		const double RealSeconds = GetWorld()->GetRealTimeSeconds();
+		if (RealSeconds - LastPacingWarningRealSeconds > 5.0)
+		{
+			LastPacingWarningRealSeconds = RealSeconds;
+			UE_LOG(LogAeroSentinel, Warning, TEXT("Simulation pacing limited by frame capacity. No simulated intervals were skipped."));
+		}
+	}
+	AdvanceSimulationTime(FMath::Min(Requested, MaxFrameAdvanceSeconds));
 }
 
 void UAeroSimClockSubsystem::SetTimeMultiplier(float NewMultiplier)
@@ -80,13 +93,27 @@ void UAeroSimClockSubsystem::ResetSimulationTime()
 
 void UAeroSimClockSubsystem::AdvanceSimulationTime(double DeltaSimSeconds)
 {
-	if (bPaused || DeltaSimSeconds <= 0.0)
+	if (bPaused || !FMath::IsFinite(DeltaSimSeconds) || DeltaSimSeconds <= 0.0)
 	{
 		return;
 	}
 
-	SimulationSeconds += DeltaSimSeconds;
-	OnTimeAdvanced.Broadcast(SimulationSeconds, static_cast<float>(DeltaSimSeconds));
+	if (DeltaSimSeconds > 5.0)
+	{
+		UE_LOG(LogAeroSentinel, Warning, TEXT("Manual advance rejected. Send simulation advances of at most 5 seconds."));
+		return;
+	}
+	for (double Remaining = DeltaSimSeconds; Remaining > UE_DOUBLE_SMALL_NUMBER;)
+	{
+		const double Slice = FMath::Min(Remaining, MaxSliceSeconds);
+		Remaining -= Slice;
+		SimulationSeconds += Slice;
+		const float Step = static_cast<float>(Slice);
+		OnMovementSlice.Broadcast(Step);
+		OnEnergySlice.Broadcast(Step);
+		OnEnvironmentSlice.Broadcast(Step);
+		OnTimeAdvanced.Broadcast(SimulationSeconds, Step);
+	}
 }
 
 FDateTime UAeroSimClockSubsystem::GetSimulationUtc() const

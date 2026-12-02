@@ -4,6 +4,10 @@
 
 #include "Core/AeroLog.h"
 #include "Core/AeroSimClockSubsystem.h"
+#include "EngineGlobals.h"
+#include "Drone/AeroDronePawn.h"
+#include "Drone/AeroFlightReport.h"
+#include "Misc/App.h"
 
 UAeroSensorComponent::UAeroSensorComponent()
 {
@@ -57,15 +61,38 @@ void UAeroSensorComponent::HandleSimTimeAdvanced(double SimulationSeconds, float
 		return;
 	}
 
-	const float Interval = FMath::Max(CaptureIntervalSimSeconds, 0.01f);
+	const double Interval = FMath::Max(CaptureIntervalSimSeconds, 0.01f);
 	PendingSimSeconds += DeltaSimSeconds;
 
-	// A large sim step (accelerated run or a manual clock jump) can cross several intervals; each one
-	// gets its own sample so the timeline stays evenly spaced instead of collapsing into one frame.
-	while (PendingSimSeconds >= Interval)
+	if (PendingSimSeconds >= Interval)
 	{
-		PendingSimSeconds -= Interval;
-		CaptureSample(SimulationSeconds);
+		const int32 Due = FMath::FloorToInt(PendingSimSeconds / Interval);
+		PendingSimSeconds -= Due * Interval;
+		const bool bCamera = SensorName == TEXT("RGB") || SensorName == TEXT("Thermal");
+		const bool bCanCapture = !bCamera || (FApp::CanEverRender() && LastCaptureFrame != GFrameCounter);
+		const int32 Skipped = Due - (bCanCapture ? 1 : 0);
+		if (Skipped > 0)
+		{
+			SkippedCaptureCount += Skipped;
+			if (bCamera)
+			{
+				const auto* Drone = Cast<AAeroDronePawn>(GetOwner());
+				if (auto Report = Drone ? Drone->GetFlightReport() : nullptr)
+				{
+					Report->SkipCamera(SensorName, FApp::CanEverRender() ? TEXT("capture_cadence") : TEXT("no_renderer"), Skipped);
+				}
+			}
+			if (SkippedCaptureCount == Skipped)
+			{
+				UE_LOG(LogAeroSentinel, Warning, TEXT("%s skipped %d due capture(s) at %.3f sim s. See SkippedCaptureCount."),
+					*SensorName, Skipped, SimulationSeconds);
+			}
+		}
+		if (bCanCapture)
+		{
+			LastCaptureFrame = GFrameCounter;
+			CaptureSample(SimulationSeconds);
+		}
 	}
 }
 
@@ -73,5 +100,9 @@ void UAeroSensorComponent::RegisterSample(double SimulationSeconds)
 {
 	LastSampleSimSeconds = SimulationSeconds;
 	++SampleCount;
+	if (const auto* Drone = Cast<AAeroDronePawn>(GetOwner()))
+	{
+		if (auto Report = Drone->GetFlightReport()) Report->CountSample(SensorName);
+	}
 	OnSampleTaken.Broadcast(SampleCount, SimulationSeconds);
 }

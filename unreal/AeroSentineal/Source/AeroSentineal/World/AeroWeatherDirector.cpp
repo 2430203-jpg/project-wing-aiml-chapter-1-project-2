@@ -1,7 +1,9 @@
 // Copyright AeroSentinel. All Rights Reserved.
 
 #include "World/AeroWeatherDirector.h"
+#include "World/AeroHighlandLandscape.h"
 
+#include "Components/DecalComponent.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/LightComponent.h"
@@ -19,9 +21,64 @@
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
+#include "HAL/IConsoleManager.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "UObject/ConstructorHelpers.h"
 
 namespace
 {
+	TAutoConsoleVariable<int32> RainDetail(TEXT("aero.RainDetail"), 1,
+		TEXT("Show local ground splash rings during rain (0 off, 1 on)."));
+
+	FAutoConsoleCommand WeatherCommand(TEXT("aero.Weather"), TEXT("aero.Weather clear|rain|storm|fog|snow|overcast|partlycloudy"),
+		FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateLambda(
+			[](const TArray<FString>& Args, UWorld* World, FOutputDevice& Out)
+			{
+				if (!World || !World->IsGameWorld())
+				{
+					Out.Log(TEXT("Start Play in the simulation viewport first."));
+					return;
+				}
+				for (TActorIterator<AAeroWeatherDirector> It(World); It; ++It)
+				{
+					for (const auto& Entry : It->Presets)
+					{
+						const FString Name = StaticEnum<EAeroWeatherPreset>()->GetNameStringByValue(int64(Entry.Preset));
+						if (Args.Num() == 1 && Name.Equals(Args[0], ESearchCase::IgnoreCase))
+						{
+							It->SetWeatherPreset(Entry.Preset, 2.0f);
+							Out.Logf(TEXT("%s weather, target %.1f mm/h"), *Name, Entry.State.PrecipitationMmPerHour);
+							return;
+						}
+					}
+					Out.Log(TEXT("Use aero.Weather clear|rain|storm|fog|snow|overcast|partlycloudy"));
+					return;
+				}
+				Out.Log(TEXT("No weather director in this world."));
+			}));
+
+	void DriveEmitter(UNiagaraComponent* FX, const TCHAR* Parameter, float Wanted, float& Last)
+	{
+		if (!FX) return;
+		const bool bOn = Wanted > 0.005f;
+		if (bOn && Last <= 0.005f)
+		{
+			FX->SetFloatParameter(Parameter, Wanted);
+			FX->Activate(true);
+		}
+		else if (!bOn && Last != 0.0f)
+		{
+			FX->SetFloatParameter(Parameter, 0.0f);
+			if (FX->IsActive()) FX->Deactivate();
+		}
+		else if (bOn && FMath::Abs(Wanted - Last) >= 0.01f)
+		{
+			FX->SetFloatParameter(Parameter, Wanted);
+		}
+		else return;
+		Last = Wanted;
+	}
+
 	FString WeatherPresetToString(EAeroWeatherPreset Preset)
 	{
 		if (const UEnum* Enum = StaticEnum<EAeroWeatherPreset>())
@@ -48,6 +105,14 @@ AAeroWeatherDirector::AAeroWeatherDirector()
 	}
 
 	BuildDefaultPresets();
+	RainImpacts = CreateDefaultSubobject<UDecalComponent>(TEXT("RainImpacts"));
+	RainImpacts->SetupAttachment(GetRootComponent());
+	RainImpacts->SetRelativeRotation(FRotator(-90, 0, 0));
+	RainImpacts->DecalSize = FVector(850, 1500, 1500);
+	RainImpacts->SetVisibility(false);
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Impacts(
+		TEXT("/Game/AeroSentinel/World/Highlands/M_MonsoonImpacts.M_MonsoonImpacts"));
+	RainImpacts->SetDecalMaterial(Impacts.Object);
 	CurrentState = BlendToState = BlendFromState = FAeroWeatherState();
 	if (FindPreset(InitialPreset, CurrentState))
 	{
@@ -84,8 +149,8 @@ void AAeroWeatherDirector::BuildDefaultPresets()
 	Add(EAeroWeatherPreset::Clear,          10.0f, 1.00f, 0.008f, 0.25f, FLinearColor(0.35f, 0.42f, 0.50f), 0.05f,  0.0f,  2.0f, 22.0f, 25000.0f);
 	Add(EAeroWeatherPreset::PartlyCloudy,    7.0f, 1.00f, 0.010f, 0.25f, FLinearColor(0.40f, 0.46f, 0.53f), 0.35f,  0.0f,  4.0f, 20.0f, 22000.0f);
 	Add(EAeroWeatherPreset::Overcast,        2.5f, 0.90f, 0.015f, 0.22f, FLinearColor(0.46f, 0.50f, 0.55f), 0.80f,  0.0f,  6.0f, 16.0f, 14000.0f);
-	Add(EAeroWeatherPreset::Rain,            1.2f, 0.70f, 0.030f, 0.20f, FLinearColor(0.42f, 0.46f, 0.50f), 0.95f,  6.0f,  9.0f, 13.0f,  6000.0f);
-	Add(EAeroWeatherPreset::Storm,           0.5f, 0.55f, 0.050f, 0.18f, FLinearColor(0.34f, 0.37f, 0.41f), 1.00f, 25.0f, 20.0f, 11.0f,  2200.0f);
+	Add(EAeroWeatherPreset::Rain,            4.0f, 1.10f, 0.030f, 0.20f, FLinearColor(0.44f, 0.50f, 0.56f), 0.95f,  6.0f,  9.0f, 13.0f,  6000.0f);
+	Add(EAeroWeatherPreset::Storm,           2.8f, 1.05f, 0.050f, 0.18f, FLinearColor(0.39f, 0.45f, 0.52f), 1.00f, 25.0f, 20.0f, 11.0f,  2200.0f);
 	Add(EAeroWeatherPreset::Fog,             3.0f, 0.85f, 0.090f, 0.40f, FLinearColor(0.62f, 0.65f, 0.68f), 0.50f,  0.0f,  1.0f,  9.0f,   300.0f);
 	// Snow carries real precipitation but a sub-freezing temperature, which is what switches the
 	// falling phase over from rain to snow in UpdateWeatherFX.
@@ -95,9 +160,17 @@ void AAeroWeatherDirector::BuildDefaultPresets()
 void AAeroWeatherDirector::BeginPlay()
 {
 	Super::BeginPlay();
+	if (UAeroSimClockSubsystem* Clock = GetWorld()->GetSubsystem<UAeroSimClockSubsystem>())
+	{
+		Clock->OnEnvironmentSlice.AddUObject(this, &AAeroWeatherDirector::AdvanceWeather);
+	}
 
 	BindAtmosphereActors();
 	BindWeatherFX();
+	if (RainImpacts->GetDecalMaterial())
+	{
+		RainImpactMaterial = RainImpacts->CreateDynamicMaterialInstance();
+	}
 	SetWeatherPreset(InitialPreset, 0.0f);
 	UpdateWeatherFX(0.0f);
 	LastCycleSeconds = 0.0;
@@ -345,7 +418,20 @@ void AAeroWeatherDirector::SetCloudCoverage(float NewValue)
 void AAeroWeatherDirector::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	UpdateWeatherFX(DeltaSeconds);
+}
 
+void AAeroWeatherDirector::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (UAeroSimClockSubsystem* Clock = GetWorld()->GetSubsystem<UAeroSimClockSubsystem>())
+	{
+		Clock->OnEnvironmentSlice.RemoveAll(this);
+	}
+	Super::EndPlay(EndPlayReason);
+}
+
+void AAeroWeatherDirector::AdvanceWeather(float DeltaSeconds)
+{
 	// Manual mode owns the atmosphere: there is no blend to advance, and an auto-cycle would fight
 	// the sliders for control of the same state. Only the blend and cycle work is skipped, because
 	// the visual weather has to keep following the viewer either way.
@@ -366,8 +452,12 @@ void AAeroWeatherDirector::Tick(float DeltaSeconds)
 
 		AdvanceAutoCycle();
 	}
-
-	UpdateWeatherFX(DeltaSeconds);
+	if (auto* Highlands = AAeroHighlandLandscape::ForWorld(GetWorld()))
+	{
+		const double LiquidRain = CurrentState.AirTemperatureC > PrecipitationFreezesBelowC
+			? CurrentState.PrecipitationMmPerHour : 0.0;
+		Highlands->AdvanceSurfaceWater(LiquidRain, DeltaSeconds);
+	}
 }
 
 FVector AAeroWeatherDirector::ResolveFXAnchor() const
@@ -420,7 +510,6 @@ void AAeroWeatherDirector::BindWeatherFX()
 		NewComponent->SetupAttachment(GetRootComponent());
 		NewComponent->RegisterComponent();
 		NewComponent->SetFloatParameter(ParameterName, 0.0f);
-		NewComponent->Activate(true);
 
 		Component = NewComponent;
 	};
@@ -522,71 +611,55 @@ void AAeroWeatherDirector::UpdateWeatherFX(float DeltaSeconds)
 		ApplyCurrentState();
 	}
 
-	if (RainFX == nullptr && FogMistFX == nullptr && CloudDeckFX == nullptr && SnowFX == nullptr)
-	{
-		return;
-	}
-
 	const FVector Anchor = ResolveFXAnchor();
 
 	// Precipitation falls as rain or as snow depending on the air temperature, so the same
 	// millimetre count drives exactly one of the two systems and they are never both on screen.
 	const bool bFallingAsSnow = CurrentState.AirTemperatureC <= PrecipitationFreezesBelowC;
 
-	if (RainFX != nullptr)
+	const float Rain = bFallingAsSnow ? 0.0f : FMath::Clamp(CurrentState.PrecipitationMmPerHour / 25.0f, 0.0f, 1.0f);
+	const float Snow = bFallingAsSnow ? FMath::Clamp(CurrentState.PrecipitationMmPerHour / 10.0f, 0.0f, 1.0f) : 0.0f;
+	const float Mist = FMath::Clamp((CurrentState.FogDensity - 0.008f) / 0.082f + 0.12f * Rain, 0.0f, 1.0f);
+	const float Coverage = FMath::Clamp(CurrentState.CloudCoverage, 0.0f, 1.0f);
+	if (RainFX && Rain > 0)
 	{
-		RainFX->SetWorldLocation(Anchor);
-
-		// 15 mm/h already reads as a downpour at this scale, so the storm preset's 25 mm/h pins it.
-		const float Wanted = bFallingAsSnow
-			? 0.0f
-			: FMath::Clamp(CurrentState.PrecipitationMmPerHour / 15.0f, 0.0f, 1.0f);
-		if (!FMath::IsNearlyEqual(Wanted, RainFXIntensity, 0.01f))
-		{
-			RainFXIntensity = Wanted;
-			RainFX->SetFloatParameter(TEXT("Intensity"), Wanted);
-		}
+		const float Gust = FMath::Sin(GetWorld()->GetTimeSeconds() * 0.8f);
+		const float Slant = FMath::Min(32.0f, CurrentState.WindSpeedMps * (1.3f + 0.25f * Gust));
+		RainFX->SetWorldLocationAndRotation(Anchor, FRotator(Slant, 0, 0));
 	}
+	if (SnowFX && Snow > 0) SnowFX->SetWorldLocation(Anchor);
+	if (FogMistFX && Mist > 0) FogMistFX->SetWorldLocation(Anchor - FVector(0, 0, 850));
+	if (CloudDeckFX && Coverage > 0) CloudDeckFX->SetWorldLocation(Anchor);
+	DriveEmitter(RainFX, TEXT("Intensity"), FMath::Sqrt(Rain), RainFXIntensity);
+	DriveEmitter(SnowFX, TEXT("Intensity"), Snow, SnowFXIntensity);
+	DriveEmitter(FogMistFX, TEXT("Intensity"), Mist, MistFXIntensity);
+	DriveEmitter(CloudDeckFX, TEXT("Coverage"), Coverage, CloudFXCoverage);
+	UpdateRainImpacts(Anchor, Rain);
+}
 
-	if (SnowFX != nullptr)
+void AAeroWeatherDirector::UpdateRainImpacts(const FVector& Anchor, float RainAmount)
+{
+	if (!RainImpactMaterial || RainAmount <= 0.005f || RainDetail.GetValueOnGameThread() == 0)
 	{
-		SnowFX->SetWorldLocation(Anchor);
-
-		const float Wanted = bFallingAsSnow
-			? FMath::Clamp(CurrentState.PrecipitationMmPerHour / 10.0f, 0.0f, 1.0f)
-			: 0.0f;
-		if (!FMath::IsNearlyEqual(Wanted, SnowFXIntensity, 0.01f))
-		{
-			SnowFXIntensity = Wanted;
-			SnowFX->SetFloatParameter(TEXT("Intensity"), Wanted);
-		}
+		if (RainImpacts->IsVisible()) RainImpacts->SetVisibility(false);
+		NextImpactProbe = 0;
+		return;
 	}
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (Now < NextImpactProbe) return;
+	NextImpactProbe = Now + 0.35;
 
-	if (FogMistFX != nullptr)
+	FHitResult Hit;
+	const bool bNearGround = GetWorld()->LineTraceSingleByObjectType(Hit, Anchor + FVector(0, 0, 50),
+		Anchor - FVector(0, 0, 4500), FCollisionObjectQueryParams(ECC_WorldStatic));
+	RainImpacts->SetVisibility(bNearGround);
+	if (bNearGround)
 	{
-		// The mist system spawns 200-1500 cm above its emitter, so dropping it by half that band puts
-		// the haze around the viewpoint instead of entirely overhead.
-		FogMistFX->SetWorldLocation(Anchor - FVector(0.0, 0.0, 850.0));
-
-		// Clear sits at 0.008 and fog at 0.090, so the ramp is placed between those two extremes and
-		// clear weather produces no mist at all.
-		const float Wanted = FMath::Clamp((CurrentState.FogDensity - 0.008f) / (0.090f - 0.008f), 0.0f, 1.0f);
-		if (!FMath::IsNearlyEqual(Wanted, MistFXIntensity, 0.01f))
+		RainImpacts->SetWorldLocation(Hit.ImpactPoint);
+		if (!FMath::IsNearlyEqual(RainAmount, ImpactAmount, 0.01f))
 		{
-			MistFXIntensity = Wanted;
-			FogMistFX->SetFloatParameter(TEXT("Intensity"), Wanted);
-		}
-	}
-
-	if (CloudDeckFX != nullptr)
-	{
-		CloudDeckFX->SetWorldLocation(Anchor);
-
-		const float Wanted = FMath::Clamp(CurrentState.CloudCoverage, 0.0f, 1.0f);
-		if (!FMath::IsNearlyEqual(Wanted, CloudFXCoverage, 0.01f))
-		{
-			CloudFXCoverage = Wanted;
-			CloudDeckFX->SetFloatParameter(TEXT("Coverage"), Wanted);
+			RainImpactMaterial->SetScalarParameterValue(TEXT("RainAmount"), RainAmount);
+			ImpactAmount = RainAmount;
 		}
 	}
 }

@@ -385,6 +385,26 @@ def _timeline_covers(times: list[float], start: float, end: float, max_gap_secon
     return all(b - a <= max_gap_seconds for a, b in zip(points, points[1:]))
 
 
+class FeatureHistory:
+    """Causal feature imputation shared by training and inference."""
+
+    def __init__(self, max_staleness_seconds: float) -> None:
+        self.max_staleness_seconds = max_staleness_seconds
+        self.last_values: list[float | None] = [None] * len(FEATURE_NAMES)
+        self.last_seen: list[float | None] = [None] * len(FEATURE_NAMES)
+
+    def row(self, seconds: float, values: list[float | None]) -> np.ndarray:
+        current = np.zeros(len(INPUT_NAMES), dtype=np.float32)
+        for index, value in enumerate(values):
+            if value is not None:
+                self.last_values[index], self.last_seen[index] = value, seconds
+            seen = self.last_seen[index]
+            if seen is not None and seconds - seen <= self.max_staleness_seconds:
+                current[index] = float(self.last_values[index] or 0.0)
+                current[len(FEATURE_NAMES) + index] = 1.0
+        return current
+
+
 def build_training_windows(
     dataset: UnrealDataset,
     *,
@@ -416,23 +436,8 @@ def build_training_windows(
         event_times = [event.sim_seconds for event in timeline_events]
         for region_id, rows in regions.items():
             times = [row[0] for row in rows]
-            imputed_rows: list[np.ndarray] = []
-            last_values: list[float | None] = [None] * len(FEATURE_NAMES)
-            last_seen: list[float | None] = [None] * len(FEATURE_NAMES)
-            for seconds, values, _ in rows:
-                current = np.zeros(len(INPUT_NAMES), dtype=np.float32)
-                for feature_index, value in enumerate(values):
-                    if value is not None:
-                        last_values[feature_index] = value
-                        last_seen[feature_index] = seconds
-                    is_fresh = (
-                        last_seen[feature_index] is not None
-                        and seconds - last_seen[feature_index] <= max_staleness_seconds
-                    )
-                    if is_fresh:
-                        current[feature_index] = float(last_values[feature_index] or 0.0)
-                        current[len(FEATURE_NAMES) + feature_index] = 1.0
-                imputed_rows.append(current)
+            history = FeatureHistory(max_staleness_seconds)
+            imputed_rows = [history.row(seconds, values) for seconds, values, _ in rows]
 
             for end_index in range(window_steps - 1, len(rows)):
                 input_start_index = end_index - window_steps + 1

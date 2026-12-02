@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
+import pytest
 from scripts.ingest_unreal_records import ingest_once, observation_from_record
 
 
@@ -25,6 +27,38 @@ def test_record_conversion_uses_measurements_not_ground_truth(tmp_path):
     assert observation["zone_id"] == "region-001/z-river-floodplain"
     assert observation["readings"] == {"water_depth_m": 1.25}
     assert observation["id"] == observation_from_record(_record(), tmp_path / "other.json")["id"]
+
+
+def test_watch_skips_unchanged_files_and_retries_missing_frame(tmp_path, monkeypatch):
+    from scripts import ingest_unreal_records as bridge
+
+    root = tmp_path / "frames"
+    root.mkdir()
+    path = root / "frame.json"
+    record = {**_record(sensor="RGB"), "camera": {}, "frame_file": "frame.png"}
+    path.write_text(json.dumps(record))
+    cache = {}
+    options = dict(api_url="http://localhost", region_id="r", state_path=root / "checkpoint.json",
+                   known_files=cache)
+    monkeypatch.setattr(bridge, "_send_observation", lambda *args: None)
+    monkeypatch.setattr(bridge, "_send_image", lambda *args: "/media/frame.png")
+    assert ingest_once(root, **options) == (0, 1)
+    (root / "frame.png").write_bytes(b"fixture")
+    assert ingest_once(root, **options) == (1, 0)
+    original = type(path).read_bytes
+    reads = []
+
+    def tracked_read(item):
+        reads.append(item)
+        return original(item)
+
+    monkeypatch.setattr(type(path), "read_bytes", tracked_read)
+    assert ingest_once(root, **options) == (0, 0)
+    assert not reads
+    record["sample_index"] = 101
+    path.write_text(json.dumps(record))
+    assert ingest_once(root, **options) == (1, 0)
+    assert path in reads
 
 
 def test_ingest_once_forwards_records_and_remembers_file_hashes(tmp_path, monkeypatch):
@@ -74,3 +108,39 @@ def test_ingest_once_uploads_frame_before_forwarding_observation(tmp_path, monke
     ) == (1, 0)
     assert uploaded == [("obs-" + bridge.hashlib.sha256(b"run-1|rgb|12").hexdigest()[:20] + ".png", frame, "image/png")]
     assert forwarded[0]["image_uri"] == f"http://localhost:8000/media/{uploaded[0][0]}"
+
+
+def test_checkpoint_retries_a_windows_sharing_error(tmp_path, monkeypatch):
+    from scripts import ingest_unreal_records as bridge
+
+    checkpoint = tmp_path / "state.json"
+    checkpoint.write_text("{}", encoding="utf-8")
+    original_replace = Path.replace
+    attempts = []
+
+    def busy_once(temporary, target):
+        attempts.append(temporary)
+        if len(attempts) == 1:
+            error = PermissionError("checkpoint temporarily open")
+            error.winerror = 5
+            raise error
+        return original_replace(temporary, target)
+
+    monkeypatch.setattr(Path, "replace", busy_once)
+    monkeypatch.setattr(bridge.time, "sleep", lambda _: None)
+    bridge._save_state(checkpoint, {"sensor.json": "digest"})
+    assert len(attempts) == 2
+    assert attempts[0] != checkpoint.with_suffix(".json.tmp")
+    assert json.loads(checkpoint.read_text(encoding="utf-8")) == {"sensor.json": "digest"}
+    assert list(tmp_path.glob("*.tmp")) == []
+
+
+def test_second_watcher_cannot_claim_same_checkpoint(tmp_path):
+    from scripts import ingest_unreal_records as bridge
+
+    checkpoint = tmp_path / "state.json"
+    with bridge._claim_checkpoint(checkpoint), pytest.raises(RuntimeError, match="Another sensor watcher"):
+        with bridge._claim_checkpoint(checkpoint):
+            pytest.fail("second watcher acquired the checkpoint")
+    with bridge._claim_checkpoint(checkpoint):
+        assert not checkpoint.exists()

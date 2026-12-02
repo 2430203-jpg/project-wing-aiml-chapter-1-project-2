@@ -2,10 +2,14 @@
 
 #include "Disaster/AeroDisasterSubsystem.h"
 
+#include "Algo/Find.h"
+#include "Components/WorldPartitionStreamingSourceComponent.h"
+#include "TimerManager.h"
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
 #include "Math/RandomStream.h"
 #include "Core/AeroLog.h"
+#include "Core/AeroSimSettings.h"
 #include "Core/AeroSimClockSubsystem.h"
 #include "Drone/AeroDockingStation.h"
 #include "Drone/AeroDronePawn.h"
@@ -17,6 +21,9 @@
 #include "Disaster/AeroStructureActor.h"
 #include "World/AeroRegionSubsystem.h"
 #include "World/AeroZoneVolume.h"
+#include "World/AeroHighlandLandscape.h"
+#include "World/AeroPatrolSubsystem.h"
+#include "HAL/IConsoleManager.h"
 
 namespace
 {
@@ -34,6 +41,17 @@ namespace
 		{ EAeroDisasterType::Landslide,        EAeroZoneId::Hilly },
 		{ EAeroDisasterType::StructuralDamage, EAeroZoneId::Village }
 	};
+
+	const TCHAR* AnomalyHelp = TEXT("aero.Anomaly flood|landslide|fire|damage [here|zone], or aero.Anomaly status|clear");
+	FAutoConsoleCommand AnomalyCommand(TEXT("aero.Anomaly"), AnomalyHelp,
+		FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateLambda(
+			[](const TArray<FString>& Args, UWorld* World, FOutputDevice& Out)
+			{
+				if (auto* Disasters = World ? World->GetSubsystem<UAeroDisasterSubsystem>() : nullptr)
+					Disasters->RunAnomalyCommand(Args, Out);
+				else
+					Out.Log(TEXT("Start Play in the simulation viewport first."));
+			}));
 }
 
 bool UAeroDisasterSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const
@@ -53,6 +71,7 @@ void UAeroDisasterSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 
 void UAeroDisasterSubsystem::Deinitialize()
 {
+	ReleaseTrainingStream();
 	Instances.Reset();
 	SpawnedInstances.Reset();
 	SpawnedRecorder = nullptr;
@@ -213,6 +232,7 @@ void UAeroDisasterSubsystem::StartScenario(int32 Seed)
 	const UAeroSimClockSubsystem* Clock = World->GetSubsystem<UAeroSimClockSubsystem>();
 	ScenarioStartSimSeconds = Clock ? Clock->GetSimulationSeconds() : 0.0;
 	ScenarioSeed = Seed;
+	if (auto* Hills = AAeroHighlandLandscape::ForWorld(World)) Hills->ResetSurfaceWater();
 	bScenarioRunning = true;
 
 	FRandomStream Stream(Seed);
@@ -268,8 +288,159 @@ void UAeroDisasterSubsystem::ResetScenario(int32 Seed)
 	StartScenario(Seed);
 }
 
+void UAeroDisasterSubsystem::RunAnomalyCommand(const TArray<FString>& Args, FOutputDevice& Output)
+{
+	const FString Cmd = Args.IsEmpty() ? FString() : Args[0].ToLower();
+	if (Args.Num() == 1 && Cmd == TEXT("status"))
+	{
+		Output.Logf(TEXT("Seed %d, run %s, %d hazard(s)"), ScenarioSeed, *ScenarioRunId, GetInstanceCount());
+		if (TrainingStream) Output.Logf(TEXT("Loading terrain for %s"), *AeroDisasterNames::TypeToName(PendingType));
+		TArray<FAeroDisasterInstance> Report;
+		GetInstances(Report);
+		for (const auto& Entry : Report)
+		{
+			Output.Logf(TEXT("%s %s %s severity %.2f at %s"), *Entry.InstanceId,
+				*AeroDisasterNames::TypeToName(Entry.DisasterType), *AeroDisasterNames::PhaseToName(Entry.Phase),
+				Entry.Severity, *Entry.Origin.ToCompactString());
+		}
+		return;
+	}
+	if (Args.Num() == 1 && Cmd == TEXT("clear"))
+	{
+		ReleaseTrainingStream();
+		if (TrainingEvent.IsValid()) TrainingEvent->Destroy();
+		TrainingEvent.Reset();
+		Output.Log(TEXT("Manual training event cleared."));
+		return;
+	}
+	const TMap<FString, EAeroDisasterType> Types = {
+		{TEXT("flood"), EAeroDisasterType::Flood}, {TEXT("landslide"), EAeroDisasterType::Landslide},
+		{TEXT("fire"), EAeroDisasterType::ForestFire}, {TEXT("damage"), EAeroDisasterType::StructuralDamage}};
+	const auto* Type = Types.Find(Cmd);
+	const FString Site = Args.Num() > 1 ? Args[1].ToLower() : TEXT("here");
+	if (!Type || Args.Num() > 2 || (Site != TEXT("here") && Site != TEXT("zone")))
+	{
+		Output.Log(AnomalyHelp);
+		return;
+	}
+	UWorld* World = GetWorld();
+	auto* Drone = Cast<AAeroDronePawn>(UGameplayStatics::GetActorOfClass(World, AAeroDronePawn::StaticClass()));
+	const auto* Clock = World->GetSubsystem<UAeroSimClockSubsystem>();
+	if (!bScenarioRunning || !Clock || !Drone)
+	{
+		Output.Log(TEXT("A running scenario, simulation clock and drone are required."));
+		return;
+	}
+
+	FVector Location = Drone->GetActorLocation();
+	AAeroZoneVolume* Zone = nullptr;
+	if (Site == TEXT("zone"))
+	{
+		const auto* Placement = Algo::FindBy(GScenarioLayout, *Type, &FDisasterPlacement::Type);
+		const auto* Regions = World->GetSubsystem<UAeroRegionSubsystem>();
+		Zone = Regions && Placement ? Regions->GetZoneVolume(Placement->Zone) : nullptr;
+		if (!Zone)
+		{
+			Output.Log(TEXT("That hazard zone is not loaded. Fly closer or use here."));
+			return;
+		}
+		Location = Zone->GetZoneCenter();
+	}
+	ReleaseTrainingStream();
+	FHitResult Ground;
+	if (!AAeroHighlandLandscape::TraceTerrain(*World, Location, Ground))
+	{
+		if (Zone && World->GetWorldPartition())
+		{
+			// A zone is a cheap persistent landmark. Stream its terrain only when an operator requests it.
+			PendingType = *Type;
+			PendingSite = Location;
+			TerrainDeadline = FPlatformTime::Seconds() + 90;
+			TrainingStream = NewObject<UWorldPartitionStreamingSourceComponent>(Zone);
+			FStreamingSourceShape& Area = TrainingStream->Shapes.AddDefaulted_GetRef();
+			Area.bUseGridLoadingRange = false;
+			Area.Radius = 18000;
+			TrainingStream->RegisterComponent();
+			World->GetTimerManager().SetTimer(TerrainTimer, this, &UAeroDisasterSubsystem::CheckTrainingTerrain, 0.25f, true);
+			Output.Logf(TEXT("Loading terrain for %s. The drill starts when the ground is ready."), *Cmd);
+		}
+		else Output.Log(TEXT("No loaded landscape at this site. Move over terrain and retry."));
+		return;
+	}
+	PlaceTrainingEvent(*Type, Ground, Zone != nullptr);
+	Output.Logf(TEXT("%s training site: %s (%s)."), *Cmd, *Ground.ImpactPoint.ToCompactString(), *Site);
+}
+
+bool UAeroDisasterSubsystem::StartRainLandslide(const FVector& Site)
+{
+	const auto* Clock = GetWorld()->GetSubsystem<UAeroSimClockSubsystem>();
+	FHitResult Ground;
+	if (!bScenarioRunning || !Clock || !AAeroHighlandLandscape::TraceTerrain(*GetWorld(), Site, Ground)) return false;
+	FRandomStream Stream(ScenarioSeed);
+	const float Elapsed = Clock->GetSimulationSeconds() - ScenarioStartSimSeconds;
+	if (!SpawnOne(EAeroDisasterType::Landslide, Ground.ImpactPoint, Elapsed, Stream)) return false;
+	UE_LOG(LogAeroSentinel, Log, TEXT("Sustained soil wetness triggered a hillside landslide at %.1f simulation seconds."), Clock->GetSimulationSeconds());
+	return true;
+}
+
+void UAeroDisasterSubsystem::ReleaseTrainingStream()
+{
+	if (UWorld* World = GetWorld()) World->GetTimerManager().ClearTimer(TerrainTimer);
+	if (IsValid(TrainingStream)) TrainingStream->DestroyComponent();
+	TrainingStream = nullptr;
+	PendingType = EAeroDisasterType::None;
+}
+
+void UAeroDisasterSubsystem::CheckTrainingTerrain()
+{
+	FHitResult Ground;
+	if (AAeroHighlandLandscape::TraceTerrain(*GetWorld(), PendingSite, Ground))
+	{
+		const EAeroDisasterType Type = PendingType;
+		PlaceTrainingEvent(Type, Ground, true);
+		ReleaseTrainingStream();
+	}
+	else if (!IsValid(TrainingStream) || FPlatformTime::Seconds() >= TerrainDeadline)
+	{
+		UE_LOG(LogAeroSentinel, Warning, TEXT("Training terrain unavailable at %s. Retry over loaded ground with here."),
+			*PendingSite.ToCompactString());
+		ReleaseTrainingStream();
+	}
+}
+
+void UAeroDisasterSubsystem::PlaceTrainingEvent(EAeroDisasterType Type, const FHitResult& Ground, bool bInvestigate)
+{
+	UWorld* World = GetWorld();
+	auto* Drone = Cast<AAeroDronePawn>(UGameplayStatics::GetActorOfClass(World, AAeroDronePawn::StaticClass()));
+	const auto* Clock = World->GetSubsystem<UAeroSimClockSubsystem>();
+	if (!Drone || !Clock || !bScenarioRunning) return;
+	FRandomStream Stream(ScenarioSeed);
+	auto* Event = SpawnOne(Type, Ground.ImpactPoint, 0, Stream);
+	if (!Event) return;
+	if (TrainingEvent.IsValid()) TrainingEvent->Destroy();
+	TrainingEvent = Event;
+	Event->PeakSeverity = 1.0f;
+	Event->TriggerDelaySimSeconds = Clock->GetSimulationSeconds() - ScenarioStartSimSeconds
+		- Event->TriggerDurationSimSeconds - Event->DevelopDurationSimSeconds;
+	if (bInvestigate)
+	{
+		if (auto* Patrol = World->GetSubsystem<UAeroPatrolSubsystem>())
+		{
+			FAeroAnomalyRequest Request;
+			Request.RequestId = Event->GetName();
+			Request.WorldLocation = Ground.ImpactPoint + FVector(0, 0, Drone->CruiseAltitude);
+			Request.DwellSeconds = 15;
+			Request.Priority = 1;
+			Patrol->SubmitInvestigationRequest(Request);
+		}
+	}
+	UE_LOG(LogAeroSentinel, Log, TEXT("Started training %s at peak at %s"),
+		*AeroDisasterNames::TypeToName(Type), *Ground.ImpactPoint.ToCompactString());
+}
+
 void UAeroDisasterSubsystem::DestroyScenarioInstances(bool bDestroyRecorder)
 {
+	ReleaseTrainingStream();
 	// Only the spawned set is destroyed: a hazard a designer placed in the level belongs to the level.
 	TArray<TObjectPtr<AAeroDisasterActor>> ToDestroy = SpawnedInstances;
 	SpawnedInstances.Reset();
@@ -334,43 +505,41 @@ FVector UAeroDisasterSubsystem::ResolveSpawnOrigin(EAeroZoneId PreferredZone, FR
 		Anchor.Z);
 }
 
-AAeroDisasterActor* UAeroDisasterSubsystem::SpawnOne(EAeroDisasterType Type, const FVector& SpawnOrigin, float TriggerDelay, FRandomStream& Stream)
+TSubclassOf<AAeroDisasterActor> UAeroDisasterSubsystem::ResolveActorClass(EAeroDisasterType Type) const
 {
-	UWorld* World = GetWorld();
-	if (!World)
-	{
-		return nullptr;
-	}
-
-	TSubclassOf<AAeroDisasterActor> Class = nullptr;
-
+	const UAeroSimSettings* Settings = GetDefault<UAeroSimSettings>();
 	switch (Type)
 	{
 	case EAeroDisasterType::Flood:
-		Class = AAeroFloodActor::StaticClass();
-		break;
-
+		return Settings->FloodActorClass.IsNull() ? AAeroFloodActor::StaticClass() : Settings->FloodActorClass.LoadSynchronous();
 	case EAeroDisasterType::ForestFire:
-		Class = AAeroFireActor::StaticClass();
-		break;
-
+		return Settings->FireActorClass.IsNull() ? AAeroFireActor::StaticClass() : Settings->FireActorClass.LoadSynchronous();
 	case EAeroDisasterType::Landslide:
-		Class = AAeroLandslideActor::StaticClass();
-		break;
-
+		return AAeroLandslideActor::StaticClass();
 	case EAeroDisasterType::StructuralDamage:
-		Class = AAeroStructureActor::StaticClass();
-		break;
-
+		return AAeroStructureActor::StaticClass();
 	default:
+		return nullptr;
+	}
+}
+
+AAeroDisasterActor* UAeroDisasterSubsystem::SpawnOne(EAeroDisasterType Type, const FVector& SpawnOrigin, float TriggerDelay, FRandomStream& Stream)
+{
+	UWorld* World = GetWorld();
+	const TSubclassOf<AAeroDisasterActor> Class = ResolveActorClass(Type);
+	if (!World || !Class)
+	{
 		return nullptr;
 	}
 
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 
+	FHitResult Ground;
+	const bool bHasGround = AAeroHighlandLandscape::TraceTerrain(*World, SpawnOrigin, Ground);
+	const FVector Origin = bHasGround ? Ground.ImpactPoint : SpawnOrigin;
 	AAeroDisasterActor* Instance = World->SpawnActor<AAeroDisasterActor>(
-		Class, FTransform(FRotator::ZeroRotator, SpawnOrigin), Params);
+		Class, FTransform(FRotator::ZeroRotator, Origin), Params);
 
 	if (!Instance)
 	{
@@ -382,6 +551,18 @@ AAeroDisasterActor* UAeroDisasterSubsystem::SpawnOne(EAeroDisasterType Type, con
 	// Applied after spawn: the actor reads these every tick, so BeginPlay has already registered it.
 	Instance->TriggerDelaySimSeconds = TriggerDelay;
 	Instance->PeakSeverity = Stream.FRandRange(0.65f, 1.0f);
+	if (auto* Slide = Cast<AAeroLandslideActor>(Instance); Slide && bHasGround)
+	{
+		const FVector Downhill = Ground.ImpactNormal.GetSafeNormal2D();
+		FHitResult Toe;
+		if (!Downhill.IsNearlyZero() && AAeroHighlandLandscape::TraceTerrain(*World,
+			Origin + Downhill * Slide->SlideDistanceCm, Toe) && Toe.ImpactPoint.Z < Origin.Z)
+		{
+			const FVector Travel = Toe.ImpactPoint - Origin;
+			Slide->SlideDirection = Travel.GetSafeNormal();
+			Slide->SlideDistanceCm = Travel.Size();
+		}
+	}
 
 	SpawnedInstances.Add(Instance);
 

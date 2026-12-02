@@ -12,6 +12,8 @@ class ADirectionalLight;
 class ASkyLight;
 class AExponentialHeightFog;
 class UNiagaraComponent;
+class UDecalComponent;
+class UMaterialInstanceDynamic;
 
 /** One named weather preset and the atmosphere it produces. */
 USTRUCT(BlueprintType)
@@ -184,6 +186,8 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	void AdvanceWeather(float DeltaSeconds);
 
 private:
 	/** Bind the atmosphere actors if needed, then push the state out with the blend frozen. */
@@ -191,6 +195,7 @@ private:
 
 	/** Keep the systems on the viewer and push the current state into their parameters. */
 	void UpdateWeatherFX(float DeltaSeconds);
+	void UpdateRainImpacts(const FVector& Anchor, float RainAmount);
 
 	/** Advance the storm flash envelope; strikes are scheduled while precipitation is heavy enough. */
 	void UpdateLightning(float DeltaSeconds);
@@ -212,6 +217,15 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UNiagaraComponent> SnowFX;
+
+	UPROPERTY()
+	TObjectPtr<UDecalComponent> RainImpacts;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> RainImpactMaterial;
+
+	double NextImpactProbe = 0.0;
+	float ImpactAmount = -1.0f;
 
 	/** Last values pushed to the systems, so an unchanged frame does not re-set them. */
 	float RainFXIntensity = -1.0f;

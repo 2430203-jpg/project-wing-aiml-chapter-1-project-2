@@ -12,10 +12,8 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FAeroSensorSampleSignature, int32, 
  * Base class for every virtual sensor on the airframe.
  *
  * A sensor does NOT tick. It subscribes to UAeroSimClockSubsystem::OnTimeAdvanced and accumulates
- * simulation seconds, so capture cadence is defined in simulation time and is identical whether the
- * run is real-time or accelerated 60x. Capturing on frame time would put a different number of
- * frames in the dataset depending on the machine's frame rate, which is exactly what a training set
- * must not do.
+ * simulation seconds. When one update crosses multiple intervals, the sensor samples the one
+ * observable world state and carries the fractional remainder into the next interval.
  *
  * Derived classes implement CaptureSample() and call RegisterSample() once the measurement exists;
  * the sample index and the simulation timestamp are therefore stamped in one place.
@@ -45,6 +43,9 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "Aero|Sensor")
 	int32 SampleCount = 0;
 
+	UPROPERTY(BlueprintReadOnly, Category = "Aero|Sensor")
+	int32 SkippedCaptureCount = 0;
+
 	/** Simulation time of the most recent sample, seconds. */
 	UPROPERTY(BlueprintReadOnly, Category = "Aero|Sensor")
 	double LastSampleSimSeconds = 0.0;
@@ -60,7 +61,7 @@ public:
 	bool IsSensorEnabled() const { return bSensorEnabled; }
 
 protected:
-	/** Called once per elapsed capture interval. Implement the measurement here. */
+	/** Called when a sample is due and the world has advanced. */
 	virtual void CaptureSample(double SimulationSeconds) PURE_VIRTUAL(UAeroSensorComponent::CaptureSample, );
 
 	/** Stamp and broadcast a completed sample. Derived classes call this last. */
@@ -70,5 +71,6 @@ protected:
 	void HandleSimTimeAdvanced(double SimulationSeconds, float DeltaSimSeconds);
 
 	/** Sim seconds accumulated since the last sample. */
-	float PendingSimSeconds = 0.0f;
+	double PendingSimSeconds = 0.0;
+	uint64 LastCaptureFrame = MAX_uint64;
 };
