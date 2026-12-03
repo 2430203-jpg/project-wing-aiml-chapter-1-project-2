@@ -35,6 +35,7 @@ void UAeroWeatherSensorComponent::CaptureSample(double SimulationSeconds)
 		: nullptr;
 
 	TSharedRef<FJsonObject> Root = AeroRecord::BuildBaseRecord(this, SimulationSeconds);
+	TSharedPtr<const FJsonObject> Measurement;
 
 	if (!Weather)
 	{
@@ -108,6 +109,7 @@ void UAeroWeatherSensorComponent::CaptureSample(double SimulationSeconds)
 		WeatherBlock->SetNumberField(TEXT("dropout_probability"), DropoutProbability);
 
 		Root->SetObjectField(TEXT("weather"), WeatherBlock);
+		Measurement = WeatherBlock;
 
 		if (!bDropped)
 		{
@@ -121,5 +123,5 @@ void UAeroWeatherSensorComponent::CaptureSample(double SimulationSeconds)
 		AeroRecord::SaveRecordAsync(Root, AeroRecord::BuildSensorDirectory(this), AeroRecord::BuildBaseFileName(this));
 	}
 
-	RegisterSample(SimulationSeconds);
+	RegisterSample(SimulationSeconds, MoveTemp(Measurement));
 }

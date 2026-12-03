@@ -1,6 +1,6 @@
 import { useState } from "react";
 import Overview from "./Overview";
-import { useResource, type Run, type Scenario } from "./experiments/api";
+import { defaultPlan, useResource, type Plan, type Run, type Scenario, type Simulator } from "./experiments/api";
 import { Status } from "./experiments/common";
 import { Missions } from "./experiments/Missions";
 import { Experiments, Incidents, Replay } from "./experiments/Records";
@@ -14,6 +14,8 @@ export default function App() {
   const [bookmark] = useState(() => readReplayLink(window.location.search));
   const [workspace, setWorkspace] = useState<Workspace>(bookmark ? "Replay" : "Overview");
   const [scenarioId, setScenarioId] = useState("");
+  const [plan, setPlan] = useState<Plan>(defaultPlan);
+  const [simulator, setSimulator] = useState<Simulator>("python");
   const [runId, setRunId] = useState(bookmark?.runId ?? "");
   const [initialCursor, setInitialCursor] = useState<number | null>(bookmark ? bookmark.seconds : 0);
   const navigate = (next: Workspace) => {
@@ -27,6 +29,11 @@ export default function App() {
     setRunId(next);
     setInitialCursor(0);
     window.history.replaceState(null, "", replayLink(next));
+  };
+  const selectScenario = (next: string) => {
+    if (next === scenarioId) return;
+    setScenarioId(next);
+    setPlan((current) => ({ ...current, waypoints: [] }));
   };
   const scenarios = useResource<Scenario[]>("/scenarios");
   const starters = useResource<Scenario[]>("/starters");
@@ -43,8 +50,9 @@ export default function App() {
       <div className="page-intro"><h1>{workspace}</h1></div>
       <Status error={scenarios.error || starters.error || runList.error} loading={scenarios.loading || starters.loading || runList.loading} />
       {workspace === "Scenario Studio" && <ScenarioStudio saved={saved} starters={starters.data ?? []} onSave={scenarios.reload}
-        onLaunch={(scenario) => { setScenarioId(scenario.id); navigate("Missions"); }} />}
-      {workspace === "Missions" && <Missions scenarios={saved} scenarioId={scenarioId} setScenarioId={setScenarioId}
+        onLaunch={(scenario) => { selectScenario(scenario.id); navigate("Missions"); }} />}
+      {workspace === "Missions" && <Missions scenarios={saved} scenarioId={scenarioId} setScenarioId={selectScenario}
+        plan={plan} setPlan={setPlan} simulator={simulator} setSimulator={setSimulator}
         runs={runs} runId={runId} setRunId={setRunId} reloadRuns={runList.reload} />}
       {workspace === "Incidents" && <Incidents runs={runs} runId={runId} setRunId={setRunId} />}
       {workspace === "Replay" && <Replay key={runId} runs={runs} runId={runId} setRunId={selectRecording}

@@ -96,8 +96,9 @@ void UAeroSensorComponent::HandleSimTimeAdvanced(double SimulationSeconds, float
 	}
 }
 
-void UAeroSensorComponent::RegisterSample(double SimulationSeconds)
+void UAeroSensorComponent::RegisterSample(double SimulationSeconds, TSharedPtr<const FJsonObject> Measurement)
 {
+	LastMeasurement = MoveTemp(Measurement);
 	LastSampleSimSeconds = SimulationSeconds;
 	++SampleCount;
 	if (const auto* Drone = Cast<AAeroDronePawn>(GetOwner()))

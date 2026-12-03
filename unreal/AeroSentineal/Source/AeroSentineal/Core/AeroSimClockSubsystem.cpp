@@ -113,6 +113,7 @@ void UAeroSimClockSubsystem::AdvanceSimulationTime(double DeltaSimSeconds)
 		OnEnergySlice.Broadcast(Step);
 		OnEnvironmentSlice.Broadcast(Step);
 		OnTimeAdvanced.Broadcast(SimulationSeconds, Step);
+		OnPostSensorSlice.Broadcast(SimulationSeconds);
 	}
 }
 

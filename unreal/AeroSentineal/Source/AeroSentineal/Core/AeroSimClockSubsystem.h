@@ -9,6 +9,7 @@
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FAeroSimTimeAdvanced, double, SimulationSeconds, float, DeltaSimSeconds);
 DECLARE_MULTICAST_DELEGATE_OneParam(FAeroSimulationSlice, float);
+DECLARE_MULTICAST_DELEGATE_OneParam(FAeroPostSensorSlice, double);
 
 /**
  * The single authoritative simulation clock.
@@ -66,6 +67,7 @@ public:
 	FAeroSimulationSlice OnMovementSlice;
 	FAeroSimulationSlice OnEnergySlice;
 	FAeroSimulationSlice OnEnvironmentSlice;
+	FAeroPostSensorSlice OnPostSensorSlice;
 
 	// ------------------------------------------------------------- Queries
 

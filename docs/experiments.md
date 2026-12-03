@@ -10,12 +10,10 @@ py -3.11 -m venv .venv
 npm.cmd --prefix dashboard ci
 ```
 
-Start the API in one tab. Use one API worker for the local experiment journal.
+Start the API in one tab. Both the Darjeeling sensor feed and the experiment workspace use this API. The launcher opens the regional sensor database and the saved scenario journal together.
 
 ```powershell
-$env:AEROSENTINEL_DB_PATH = Join-Path $PWD 'data\aerosentinel-missions.sqlite3'
-$env:AEROSENTINEL_MEDIA_DIR = Join-Path $PWD 'data\mission-media'
-.\.venv\Scripts\python.exe -m uvicorn aerosentinel.api.app:app --host 127.0.0.1 --port 8000
+& .\scripts\start_local_api.ps1
 ```
 
 Start Vite in another tab.
@@ -25,8 +23,12 @@ npm.cmd --prefix dashboard run dev -- --host 127.0.0.1 --strictPort --config vit
 ```
 
 Open the [dashboard](http://127.0.0.1:5173). Load and save **River Flood A** in Scenario Studio.
-Choose **Configure mission**, preview the route and battery requirement, and start. The running
-mission shows the source, simulated time, AGL altitude, latest readings' health, and command
+Choose **Configure mission**. In **Route editor**, click inside the blue boundary to add waypoints
+in flight order. The route and estimated battery update as you edit. With no waypoints, the
+planner generates a coverage route. **Start mission** submits the previewed waypoints, and
+**Mission control and telemetry** shows the submitted route. Your draft stays available while
+you switch dashboard workspaces. The running mission also shows the source, simulated time,
+AGL altitude, latest readings' health, and command
 outcomes. The four authoring starters cover flood, fire, dropout and combined hazards. The fifth
 starter is reserved for evaluation. For stationary measurements near the flood centre, use one
 waypoint at the flood coordinates. The default coverage plan repeatedly patrols until time or
@@ -40,14 +42,19 @@ markers and routes render independently of tile availability.
 ### Fly a saved scenario in L_AeroValley
 
 1. Build the tracked `AeroSentinealEditor` target for your installed UE 5.8. Start the API and Vite with the commands above.
-2. In another PowerShell tab run `& .\scripts\start_valley.ps1`. This opens a playable L_AeroValley instance with the local mission bridge. You can also use Play in Editor on the same map. Use one world per bridge directory. The launcher accepts `-Offscreen` for a camera-enabled background run and `-Profile Project` for your usual Unreal rendering settings.
+2. In another PowerShell tab run `& .\scripts\start_valley.ps1`. This opens a standalone L_AeroValley game with the local mission bridge and the Flight graphics profile. You can also use `-InEditor` to open the map with the same settings, then press **Play**. Use one world per bridge directory. The launcher accepts `-Offscreen` for a camera-enabled background run and `-Profile Project` for your usual Unreal rendering settings.
 3. In Scenario Studio, use the L_AeroValley starter, or centre a draft around the connected dock and then save it. In Missions, select the saved revision and **Unreal**. Check the reported dock, limits and route preview. Native waypoint altitude is metres above the dock. Use the fixed strategy for Unreal.
 4. Start the mission. The API records the pending command, dispatches it and records the matching Unreal receipt. Request an investigation, resume patrol or return to the dock from Missions. Stop commands return the drone to the dock and mark the run cancelled on release. If the world disconnects, consult the last acknowledgement, heartbeat and telemetry age.
-5. Use **Open recorded flight** in Missions, or select the run in Replay. Scrub to inspect native pose, measured readings, health, command transitions and published RGB/false-colour frames. **Link to this moment** bookmarks the selected time. Replay reads SQLite and the media store and also works with Unreal closed. Keep both the journal database and its media directory when moving recordings to another installation. The launcher writes raw Unreal sensor exports under `unreal/AeroSentineal/Saved/ValleyManaged`.
+5. Use **Open recorded flight** in Missions, or select the run in Replay. Scrub to inspect native pose, measured readings, health, command transitions and published RGB/false-colour frames. **Link to this moment** bookmarks the selected time. Replay reads SQLite and the media store and also works with Unreal closed. Keep both the journal database and its media directory when moving recordings to another installation. Live launcher sessions save raw Unreal captures under `unreal/AeroSentineal/Saved/DarjeelingLab`. The Unreal heartbeat tells the mission API where to read each run's files.
 
 To exercise the same API against a running world and verify both image streams, run
 `.\.venv\Scripts\python.exe .\scripts\verify_unreal_mission.py --require-frames`.
 The check saves a new scenario, executes a short flight and records its own run.
+To check the connection before flying, open [mission capabilities](http://127.0.0.1:5173/api/experiments/capabilities)
+and look for `unreal.state` set to `ready`. If you want autonomous Play in Editor readings in
+**Overview**, run the [sensor watcher](../README.md#4-connect-the-api-sensor-watcher-and-dashboard)
+against the same `DarjeelingLab` directory. Dashboard-controlled missions populate **Missions**
+and **Replay** through their native recorder.
 To run a second independent world and API, set `AEROSENTINEL_UNREAL_BRIDGE_DIR` to the same
 absolute directory in both shells. The launcher passes it to Unreal through `-AeroBridgeDir=`.
 
@@ -73,16 +80,33 @@ slopes and filters its strata with the projected pixel footprint. Its authored a
 queue a GPU staging copy at capture time and read it after its fence signals. Each camera has at
 most two exports in flight. Backpressure keeps the timed annotation and records why it lacks an image.
 
-The Windows launcher defaults to **Balanced** at 1280 × 720. It keeps the ridge material and
-sensor resolutions and reduces main-view render scale, shadow cost, reflection cost and indirect
-lighting cost. For an A/B check, close the active mission world and run each line separately.
-Both use a slowed dock view and clear weather. Unreal writes frame timings in its profiling CSV
-directory and exits after the requested number of frames. Exclude startup frames when comparing.
+The Windows launcher defaults to **Flight** at 1280 × 720 with a 65% main-view render scale.
+It reduces indirect lighting, reflections, shadows, and cloud rendering for integrated GPUs.
+Flight leaves both sensor cameras enabled and retains their capture resolutions. Use
+`-NoCameraFrames` for a flight focused on telemetry. It skips the two extra scene renders while
+scalar measurements and mission CSVs continue. Use `-Profile Balanced` for richer lighting or
+`-Profile Project` to use your usual Unreal video settings.
+
+Use the standalone launcher when operating the browser dashboard on the same screen. When using
+Play in Editor in an already-open editor, turn off **Editor Preferences → Performance → Use Less
+CPU when in Background** if switching to the dashboard slows the simulation. The `-InEditor`
+Flight launch applies this setting for that editor process. Unreal limits how much simulation
+time it advances on a very slow frame, so stabilizing frame delivery also stabilizes flight speed.
+
+For an A/B check, close the active mission world and run the two commands separately. Both use
+the same 1280 × 720 dock view, slow time, and set clear weather. Unreal writes frame timings in
+`Saved/GraphicsProfile/<profile>/Saved/Profiling/CSV` and exits after the requested number of
+frames. Exclude startup frames when comparing median and 95th-percentile frame times.
 
 ```powershell
 & .\scripts\start_valley.ps1 -Offscreen -Profile Project -ProfileFrames 180
-& .\scripts\start_valley.ps1 -Offscreen -Profile Balanced -ProfileFrames 180
+& .\scripts\start_valley.ps1 -Offscreen -Profile Flight -ProfileFrames 180
 ```
+
+On 3 December 2026, a matched offscreen comparison on the Radeon 860M used 100 frames per
+profile and compared the last 65. Median frame time fell from 58.39 ms with Project to 11.21 ms
+with Flight. The 95th percentile fell from 285.70 ms to 33.99 ms. The stationary clear-weather
+view isolates graphics load. Moving missions add changing scenery, weather, and camera captures.
 
 The demonstration starts with the water-outage starter, waits for a bounded investigation, verifies
 that early replay excludes the later incident, and exports a real paired benchmark and reports.
@@ -291,8 +315,8 @@ See the [Windows build instructions](../README.md#play-the-darjeeling-highlands-
 The earlier camera-enabled flight `valley-2a2782c5a96e` produced a 240-frame D3D12 CSV on a
 Radeon 860M at 1280 × 720, with 75% main-view render scale. The last 100 consecutive frames had
 a median frame time of 56.20 ms and a 95th percentile of 351.68 ms. GPU times were 53.04 ms and
-293.54 ms respectively. Hitches remain on this hardware. A matched before/after comparison is
-still needed to quantify any improvement.
+293.54 ms respectively. See the [matched Flight profile comparison](#rendering-and-frame-pacing)
+for the later stationary graphics test.
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest packages/schemas/tests python/tests integration/tests -q

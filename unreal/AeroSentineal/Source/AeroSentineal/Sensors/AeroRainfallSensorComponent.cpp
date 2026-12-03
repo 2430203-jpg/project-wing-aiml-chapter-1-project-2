@@ -59,5 +59,5 @@ void UAeroRainfallSensorComponent::CaptureSample(double SimulationSeconds)
 		AeroRecord::SaveRecordAsync(Root, AeroRecord::BuildSensorDirectory(this), AeroRecord::BuildBaseFileName(this));
 	}
 
-	RegisterSample(SimulationSeconds);
+	RegisterSample(SimulationSeconds, Rain);
 }
