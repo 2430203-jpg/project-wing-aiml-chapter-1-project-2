@@ -628,6 +628,7 @@ void UAeroAgentBridgeSubsystem::ReleaseClock()
 	}
 	if (AAeroDronePawn* Drone = CachedDrone.Get(); Drone && Drone->IsExternalControlActive())
 	{
+		Drone->FinishMissionReport(TEXT("control_released"));
 		Drone->ClearFlightCommand();
 		Drone->SetExternalControlActive(false);
 		Drone->RequestReturn();

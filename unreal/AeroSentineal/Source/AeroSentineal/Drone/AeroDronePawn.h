@@ -23,6 +23,7 @@ class UAeroSoilMoistureSensorComponent;
 class UAeroTelemetryComponent;
 class UUserWidget;
 class FAeroFlightReport;
+class FAeroMissionReport;
 
 /**
  * The simulated airframe.
@@ -50,6 +51,7 @@ public:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	void AdvanceFlight(float DeltaSeconds);
 	TSharedPtr<FAeroFlightReport> GetFlightReport() const { return FlightReport; }
+	void FinishMissionReport(const TCHAR* Reason);
 
 	// ---------------------------------------------------------------- mission API
 
@@ -482,6 +484,8 @@ protected:
 	FVector HomeLocation = FVector::ZeroVector;
 	TSharedPtr<FAeroFlightReport> FlightReport;
 	void FinishFlightReport(const TCHAR* Reason);
+	TSharedPtr<FAeroMissionReport> MissionReport;
+	void RecordMissionSlice(double SimulationSeconds);
 
 	FVector InvestigateLocation = FVector::ZeroVector;
 

@@ -207,6 +207,9 @@ remain unvalidated and deferred.
 
 ## Play the Darjeeling highlands on Windows
 
+To edit the village, terrain, river, or roads and check the patrol map after edits, use the
+[AeroValley World Builder guide](docs/world-builder.md).
+
 ### 1. Find the project and build the editor
 
 Open **Windows Terminal → PowerShell**. A tab with a `PS …>` prompt accepts Windows commands. Use the **+** button for another tab. Start **every tab** in the repository. On the machine used for this project, run the following command.
@@ -227,10 +230,11 @@ Look for `Result: Succeeded` or an up-to-date target and exit code `0`. If the e
 
 ### 2. Open the map and see the landscape
 
-Run this in the build tab. The final switch puts this exercise's new sensor files in `Saved\DarjeelingLab`. It also keeps the archived flights out of the live exercise.
+Run this in the build tab to open the same map with the faster Flight graphics profile. The
+launcher saves raw sensors in `Saved\DarjeelingLab` and uses the bridge that the API reads.
 
 ~~~powershell
-& "$ue\Engine\Binaries\Win64\UnrealEditor.exe" $project '/Game/AeroSentinel/World/Levels/L_AeroValley' '-ini:Game:[/Script/AeroSentineal.AeroSimSettings]:DatasetRootDirectory=Saved/DarjeelingLab'
+& .\scripts\start_valley.ps1 -Profile Flight -InEditor
 ~~~
 
 Once the map opens, choose **Play → Selected Viewport** and click inside it. The dock launches the patrol. Look for tea rows and a winding, stone-lined drainage strip near the dock and in the Hilly zone. The rows appear as landscape collision streams in. Look toward the horizon for the two forest-coloured ridgelines. **V** switches drone views, **T** opens the weather panel, **H** hides the HUD and **Esc** ends Play.
@@ -265,13 +269,10 @@ py -3.11 -m venv .venv
 npm.cmd ci --prefix dashboard
 ~~~
 
-**Tab A — API.** Start this first. These commands use the local SQLite backend and a dedicated lab database. Wait for `Application startup complete`.
+**Tab A — API.** Start this first. The launcher connects regional sensor readings from `darjeeling-lab.sqlite3` and saved scenarios and missions from `aerosentinel-missions.sqlite3`. Wait for `Application startup complete`.
 
 ~~~powershell
-New-Item -ItemType Directory -Force .\data | Out-Null
-Remove-Item Env:DATABASE_URL -ErrorAction SilentlyContinue
-$env:AEROSENTINEL_DB_PATH = Join-Path $PWD 'data\darjeeling-lab.sqlite3'
-.\.venv\Scripts\python.exe -m uvicorn aerosentinel.api.app:app --host 127.0.0.1 --port 8000
+& .\scripts\start_local_api.ps1
 ~~~
 
 **Tab B — sensor watcher.** Point it at the directory from step 2. Leave it running while you fly. The checkpoint lets you stop and restart it against the same database.
@@ -319,6 +320,10 @@ In the **Unreal console**, run `stat unit` and `stat unitgraph`. Fly the same st
 | `r.ScreenPercentage 70` | Reduces the number of pixels drawn when GPU time is high. Compare with `r.ScreenPercentage 100` at the same window size. |
 | `sg.ShadowQuality 1` | Selects the medium shadow scalability tier for a GPU comparison. Typing `sg.ShadowQuality` alone shows the current value so you can restore it. |
 
+For smoother flight, start the standalone game from PowerShell with `& .\scripts\start_valley.ps1`.
+Add `-InEditor` to use the Flight graphics profile in the editor, or `-NoCameraFrames` for a
+telemetry session without camera image exports. [Rendering profiles and frame tests](docs/experiments.md#rendering-and-frame-pacing)
+
 For the flight performance report and soil-water exercise, see [Test a flight and a wet hillside in Unreal](#test-a-flight-and-a-wet-hillside-in-unreal).
 
 ### 7. Make your own change and prove it worked
@@ -360,6 +365,35 @@ $reports[0].sensor_samples
 3. Enter `aero.Weather clear`. Wait about 5 simulation seconds for the weather blend, then read the stores. Check again 30 and 60 simulation seconds later. The slope drains first. The gully also receives water draining from the slope, so it can keep filling briefly after the rain stops. The ground stays visibly wet while stored water remains.
 4. For a landslide drill, start a fresh session and enter `aero.Soil slide on` **before** the storm. Hold the default storm for about 90 simulation seconds. Once the slope holds at least 0.25 mm for 12 continuous simulation seconds and the Hilly plot has loaded terrain, the Output Log records **Sustained soil wetness triggered a hillside landslide**. Use `aero.Anomaly status` to inspect the hazard. The soil trigger starts off in each play world. `aero.Soil slide off` stops further soil-triggered slides. Seeded and manual hazards can also be present.
 5. To inspect drone measurements, fly over a tea plot or the Hilly zone. The exported `soil_moisture` block records `surface_store`, `retained_water_mm`, ground truth and the noisy measurement when available. `aero.Soil status` lets you check both fixed locations even when the drone is elsewhere. The stores represent a shallow surface layer with accelerated drainage for training.
+
+## Per-mission CSV reports
+
+Each Unreal flight creates a CSV in `unreal\AeroSentineal\Saved\Mission_Reports`. This works in
+Play in Editor and for dashboard missions launched with the Unreal simulator. A report closes
+when the drone lands, the mission controller releases it, or you stop Play. The next flight
+gets another number. A filename like `miss_0001_2026-12-03.csv` uses the machine's local date.
+
+1. Build the Unreal Editor target using the [Windows build steps](#play-the-darjeeling-highlands-on-windows).
+2. Open **L_AeroValley**, press **Play**, and let it run for at least 10 simulation seconds.
+3. Press **Esc** or let the drone land. Look for `Mission CSV saved` in the Output Log for
+   the full file path. Open the CSV in Excel or import it in PowerShell from the repository root.
+
+```powershell
+$report = Get-ChildItem .\unreal\AeroSentineal\Saved\Mission_Reports\miss_*.csv |
+    Sort-Object LastWriteTime -Descending | Select-Object -First 1
+Import-Csv -LiteralPath $report.FullName | Select-Object -Last 8 `
+    mission_second, mission_elapsed_s, drone_state, battery_pct, water_depth_cm_measured, end_reason
+```
+
+`mission_second` counts simulated seconds from zero. The recorder samples the first simulation
+slice at or after each second. `mission_elapsed_s` and `sim_utc` give the actual sample time.
+The last row has `row_type=finish` and the reason the report closed, even between whole seconds.
+
+Columns include WGS84 coordinates, local position, velocity, attitude, battery, zone, hazard
+state, weather, rainfall, soil moisture, water level, gas, thermal readings, and camera capture
+counts. Each sensor keeps its configured sampling interval. Its `*_sample_age_s` column shows
+how long ago the value was captured. Unavailable readings are blank, including measured
+values during a dropout. Camera images continue to be saved separately by Unreal.
 
 ## Repository Layout
 

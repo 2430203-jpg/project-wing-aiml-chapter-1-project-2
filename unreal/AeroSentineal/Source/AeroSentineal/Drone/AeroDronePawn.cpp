@@ -2,6 +2,7 @@
 
 #include "Drone/AeroDronePawn.h"
 #include "Drone/AeroFlightReport.h"
+#include "Drone/AeroMissionReport.h"
 
 #include "Camera/CameraComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -109,6 +110,7 @@ void AAeroDronePawn::BeginPlay()
 	if (UAeroSimClockSubsystem* Clock = GetWorld()->GetSubsystem<UAeroSimClockSubsystem>())
 	{
 		Clock->OnMovementSlice.AddUObject(this, &AAeroDronePawn::AdvanceFlight);
+		Clock->OnPostSensorSlice.AddUObject(this, &AAeroDronePawn::RecordMissionSlice);
 	}
 	ApplyCameraMount();
 
@@ -144,10 +146,12 @@ void AAeroDronePawn::BeginPlay()
 
 void AAeroDronePawn::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	FinishMissionReport(TEXT("end_play"));
 	FinishFlightReport(TEXT("end_play"));
 	if (UAeroSimClockSubsystem* Clock = GetWorld()->GetSubsystem<UAeroSimClockSubsystem>())
 	{
 		Clock->OnMovementSlice.RemoveAll(this);
+		Clock->OnPostSensorSlice.RemoveAll(this);
 	}
 	Super::EndPlay(EndPlayReason);
 }
@@ -658,6 +662,7 @@ void AAeroDronePawn::ResetEpisode()
 
 void AAeroDronePawn::ResetEpisodeWithScenarioSeed(int32 ScenarioSeed, bool bResetScenario)
 {
+	FinishMissionReport(TEXT("episode_reset"));
 	FinishFlightReport(TEXT("episode_reset"));
 	bExternalControlActive = false;
 	CommandedBodyVelocity = FVector::ZeroVector;
@@ -846,6 +851,25 @@ void AAeroDronePawn::FinishFlightReport(const TCHAR* Reason)
 	}
 }
 
+void AAeroDronePawn::FinishMissionReport(const TCHAR* Reason)
+{
+	if (MissionReport)
+	{
+		MissionReport->Finish(*this, Reason);
+		MissionReport.Reset();
+	}
+}
+
+void AAeroDronePawn::RecordMissionSlice(double SimulationSeconds)
+{
+	if (!MissionReport) return;
+	MissionReport->Sample(*this, SimulationSeconds);
+	if (DroneState == EAeroDroneState::Charging || DroneState == EAeroDroneState::Docked)
+	{
+		FinishMissionReport(TEXT("landed"));
+	}
+}
+
 void AAeroDronePawn::SetDroneState(EAeroDroneState NewState)
 {
 	if (DroneState == NewState)
@@ -872,6 +896,11 @@ void AAeroDronePawn::SetDroneState(EAeroDroneState NewState)
 		PatrolIndex = 0;
 		PatrolLapsCompleted = 0;
 		SnapUpright();
+	}
+	if (!MissionReport && (Previous == EAeroDroneState::Docked || Previous == EAeroDroneState::Charging)
+		&& NewState != EAeroDroneState::Docked && NewState != EAeroDroneState::Charging)
+	{
+		MissionReport = FAeroMissionReport::Start(*this);
 	}
 
 	UE_LOG(LogAeroSentinel, Log, TEXT("Drone %s: %s -> %s"),

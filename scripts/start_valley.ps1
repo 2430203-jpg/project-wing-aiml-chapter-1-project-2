@@ -2,40 +2,70 @@
 .SYNOPSIS
 Runs the local dashboard-controlled L_AeroValley world on Windows.
 .DESCRIPTION
-Start the API and dashboard as described in docs/experiments.md. Balanced keeps
-the project materials and camera resolution, and reduces the cost of shadows,
-reflections and indirect lighting for integrated GPUs. Project uses your
-existing Unreal rendering settings. Offscreen still renders camera frames.
+Flight reduces lighting, shadows and viewport resolution for integrated GPUs.
+Balanced keeps more lighting detail. Project uses your usual video settings.
+Both Offscreen and visible launches save sensors in Saved/DarjeelingLab and
+publish their mission bridge for the API.
 #>
 [CmdletBinding()]
 param(
     [string]$Engine = "$env:ProgramFiles\Epic Games\UE_5.8",
-    [ValidateSet('Balanced','Project')][string]$Profile = 'Balanced',
+    [ValidateSet('Flight','Balanced','Project')][string]$Profile = 'Flight',
+    [switch]$InEditor,
     [switch]$Offscreen,
+    [switch]$NoCameraFrames,
     [ValidateRange(0, 10000)][int]$ProfileFrames = 0
 )
 $ErrorActionPreference = 'Stop'
 $project = (Resolve-Path (Join-Path $PSScriptRoot '../unreal/AeroSentineal/AeroSentineal.uproject')).Path
-$editor = Join-Path $Engine 'Engine/Binaries/Win64/UnrealEditor-Cmd.exe'
-if (!(Test-Path -LiteralPath $editor)) { throw "Could not find $editor. Supply -Engine with your UE 5.8 installation." }
-$options = @($project, '/Game/AeroSentinel/World/Levels/L_AeroValley', '-game', '-windowed', '-ResX=1280', '-ResY=720', '-NoLiveCoding')
-$commands = @()
-if ($Profile -eq 'Balanced') {
-    $commands += 'sg.GlobalIlluminationQuality 1','sg.ReflectionQuality 1','sg.ShadowQuality 1','r.ScreenPercentage 75'
+$projectDirectory = Split-Path $project
+if ($InEditor -and ($Offscreen -or $ProfileFrames)) {
+    throw 'Offscreen and ProfileFrames require a standalone game.'
 }
+$executable = if ($InEditor) { 'UnrealEditor.exe' } else { 'UnrealEditor-Cmd.exe' }
+$editor = Join-Path $Engine "Engine/Binaries/Win64/$executable"
+if (!(Test-Path -LiteralPath $editor)) { throw "Could not find $editor. Supply -Engine with your UE 5.8 installation." }
+$options = @($project, '/Game/AeroSentinel/World/Levels/L_AeroValley', '-NoLiveCoding')
+if (!$InEditor) { $options += '-game','-windowed','-ResX=1280','-ResY=720' }
+$commands = @()
+if ($Profile -eq 'Flight') {
+    $commands += 'sg.GlobalIlluminationQuality 0','sg.ReflectionQuality 0','sg.ShadowQuality 1',
+        'sg.PostProcessQuality 1','sg.EffectsQuality 1','sg.FoliageQuality 1',
+        'r.RayTracing.Enable 0','r.Shadow.Virtual.SMRT.RayCountDirectional 1',
+        'r.VolumetricCloud 0','r.ScreenPercentage 65','t.MaxFPS 30'
+    if ($InEditor) {
+        $commands += 'r.Editor.Viewport.OverridePIEScreenPercentage 0'
+        $options += '-ini:EditorSettings:[/Script/UnrealEd.EditorPerformanceSettings]:bThrottleCPUWhenNotForeground=False'
+    }
+} elseif ($Profile -eq 'Balanced') {
+    $commands += 'sg.GlobalIlluminationQuality 1','sg.ReflectionQuality 1','sg.ShadowQuality 1','r.ScreenPercentage 75'
+    if ($InEditor) { $commands += 'r.Editor.Viewport.OverridePIEScreenPercentage 0' }
+}
+if (!$InEditor) { $commands += 't.IdleWhenNotForeground 0' }
+if ($NoCameraFrames) { $commands += 'aero.CameraFrames 0' }
 if ($ProfileFrames) {
     # Hold the dock view and weather while comparing profiles on the same GPU.
+    $profileDirectory = Join-Path $projectDirectory "Saved/GraphicsProfile/$Profile"
+    New-Item -ItemType Directory -Path $profileDirectory -Force | Out-Null
     $commands += 'aero.Weather clear','slomo 0.001','t.MaxFPS 0'
-    $options += "-csvCaptureFrames=$ProfileFrames",'-csvGpuStats','-NoVSync','-ExitAfterCsvProfiling'
-    $options += "-AeroBridgeDir=$(Join-Path (Split-Path $project) 'Saved/GraphicsProfile/Bridge')"
-    $options += '-ini:Game:[/Script/AeroSentineal.AeroSimSettings]:DatasetRootDirectory=Saved/GraphicsProfile/Captures'
+    $options += "-csvCaptureFrames=$ProfileFrames",'-csvCompression=0','-csvGpuStats','-NoVSync','-ExitAfterCsvProfiling'
+    $options += "-UserDir=$profileDirectory/","-abslog=$profileDirectory/Unreal.log"
+    $bridgeDirectory = Join-Path $profileDirectory 'Bridge'
+    $datasetRoot = "Saved/GraphicsProfile/$Profile/Captures"
 } else {
-    $options += '-ini:Game:[/Script/AeroSentineal.AeroSimSettings]:DatasetRootDirectory=Saved/ValleyManaged'
+    $datasetRoot = 'Saved/DarjeelingLab'
+    $bridgeDirectory = if ($env:AEROSENTINEL_UNREAL_BRIDGE_DIR) {
+        $env:AEROSENTINEL_UNREAL_BRIDGE_DIR
+    } else {
+        Join-Path $projectDirectory 'Simulation/AgentBridge'
+    }
+    Write-Host "Unreal profile: $Profile"
+    Write-Host "Sensor data: $(Join-Path $projectDirectory $datasetRoot)"
+    Write-Host "Dashboard mission bridge: $bridgeDirectory"
 }
+$options += "-AeroBridgeDir=$bridgeDirectory"
+$options += "-ini:Game:[/Script/AeroSentineal.AeroSimSettings]:DatasetRootDirectory=$datasetRoot"
 if ($commands) { $options += "-ExecCmds=$($commands -join ',')" }
-if (!$ProfileFrames -and $env:AEROSENTINEL_UNREAL_BRIDGE_DIR) {
-    $options += "-AeroBridgeDir=$env:AEROSENTINEL_UNREAL_BRIDGE_DIR"
-}
 if ($Offscreen) { $options += @('-RenderOffscreen', '-nosound', '-unattended') }
 & $editor @options
 exit $LASTEXITCODE

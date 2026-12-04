@@ -156,6 +156,7 @@ void UAeroRgbCameraComponent::CaptureSample(double SimulationSeconds)
 	const FString Directory = AeroRecord::BuildSensorDirectory(this);
 	const FString Name = AeroRecord::BuildBaseFileName(this);
 	TSharedPtr<FJsonObject> Record;
+	TSharedPtr<const FJsonObject> Measurement;
 	if (bWriteAnnotations)
 	{
 		Record = AeroRecord::BuildBaseRecord(this, SimulationSeconds);
@@ -165,6 +166,11 @@ void UAeroRgbCameraComponent::CaptureSample(double SimulationSeconds)
 		Camera->SetNumberField(TEXT("fov_deg"), FOVAngle);
 		Record->SetObjectField(TEXT("camera"), Camera);
 		AddSensorFields(Record.ToSharedRef(), SimulationSeconds);
+		const TSharedPtr<FJsonObject>* Thermal = nullptr;
+		if (Record->TryGetObjectField(TEXT("thermal"), Thermal))
+		{
+			Measurement = *Thermal;
+		}
 		if (bExport)
 		{
 			Record->SetStringField(TEXT("frame_file"), Name + TEXT(".png"));
@@ -200,7 +206,7 @@ void UAeroRgbCameraComponent::CaptureSample(double SimulationSeconds)
 				FAnnotatedFrame(Image, Record, Directory, Name, Report, Sensor).OnAbandoned();
 			});
 	}
-	RegisterSample(SimulationSeconds);
+	RegisterSample(SimulationSeconds, MoveTemp(Measurement));
 }
 
 void UAeroRgbCameraComponent::ConfigureFrame(FImageWriteTask& Image) const

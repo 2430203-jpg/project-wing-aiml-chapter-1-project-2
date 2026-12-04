@@ -5,28 +5,23 @@ import argparse
 import json
 import math
 import random
+from collections.abc import Iterable
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 import numpy as np
-from aerosentinel.datagen.generator import generate_history
+from aerosentinel.datagen.generator import GroundTruth, generate_history
+from aerosentinel.datagen.history_dataset import HAZARDS, READING_ALIASES, read_histories, read_manifest
 from aerosentinel.intelligence.unreal_dataset import FEATURE_NAMES
-from aerosentinel_schemas import GeoPoint, HazardType
+from aerosentinel_schemas import GeoPoint, Observation
 
-SYNTHETIC_HAZARDS = ("flood", "fire")
+SYNTHETIC_HAZARDS = tuple(hazard.value for hazard in HAZARDS)
 SYNTHETIC_FEATURE_NAMES = FEATURE_NAMES + ("surface_temp_c",)
 INPUT_NAMES = SYNTHETIC_FEATURE_NAMES + tuple(
     f"{name}_available" for name in SYNTHETIC_FEATURE_NAMES
 )
-_READING_FEATURES = {
-    "rain_mm_h": "rainfall_mm_per_hour",
-    "soil_moisture": "soil_moisture_fraction",
-    "water_level_m": "water_depth_m",
-    "temperature_c": "air_temperature_c",
-    "wind_speed_m_s": "wind_speed_mps",
-    "surface_temp_c": "surface_temp_c",
-}
+_FEATURE_INDICES = {name: index for index, name in enumerate(SYNTHETIC_FEATURE_NAMES)}
 
 
 def build_synthetic_windows(
@@ -40,60 +35,55 @@ def build_synthetic_windows(
     """Create labeled daily windows from held-out deterministic simulator seeds."""
     if seeds < 5 or zones_per_seed < 1 or days <= window_steps + horizon_days:
         raise ValueError("use at least 5 seeds, one zone, and enough days for the requested windows")
-    if window_steps < 2 or horizon_days < 1:
-        raise ValueError("window_steps must be at least 2 and horizon_days must be positive")
-
     start = datetime(2026, 1, 1, tzinfo=timezone.utc)
     zone_ids = [f"zone-{index:02}" for index in range(zones_per_seed)]
     origin = GeoPoint(lat=22.5, lon=88.3)
+    histories = (
+        (seed, *generate_history("synthetic-region", zone_ids, origin, days=days, start=start, seed=seed))
+        for seed in range(seeds)
+    )
+    return _build_windows(histories, window_steps=window_steps, horizon_days=horizon_days)
+
+
+def _build_windows(
+    histories: Iterable[tuple[int, list[Observation], list[GroundTruth]]],
+    *,
+    window_steps: int,
+    horizon_days: int,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    if window_steps < 2 or horizon_days < 1:
+        raise ValueError("window_steps must be at least 2 and horizon_days must be positive")
     windows: list[np.ndarray] = []
     targets: list[np.ndarray] = []
     scenario_ids: list[int] = []
 
-    for seed in range(seeds):
-        observations, truths = generate_history(
-            "synthetic-region",
-            zone_ids,
-            origin,
-            days=days,
-            start=start,
-            seed=seed,
-        )
-        values_by_zone = {
-            zone_id: [[None] * len(SYNTHETIC_FEATURE_NAMES) for _ in range(days)]
-            for zone_id in zone_ids
-        }
-        for observation in observations:
-            day = (observation.timestamp.date() - start.date()).days
-            if not 0 <= day < days:
-                continue
-            day_values = values_by_zone[observation.zone_id][day]
-            for source, target in _READING_FEATURES.items():
-                value = observation.readings.get(source)
-                if value is not None:
-                    feature_index = SYNTHETIC_FEATURE_NAMES.index(target)
-                    day_values[feature_index] = float(value)
-
-        truths_by_zone = {zone_id: [] for zone_id in zone_ids}
+    for seed, observations, truths in histories:
+        days = max(truth.day for truth in truths) + 1
+        truths_by_zone: dict[str, list[GroundTruth]] = {}
         for truth in truths:
-            truths_by_zone[truth.zone_id].append(truth)
+            truths_by_zone.setdefault(truth.zone_id, []).append(truth)
+        features_by_zone = {
+            zone_id: np.zeros((days, len(INPUT_NAMES)), dtype=np.float32)
+            for zone_id in truths_by_zone
+        }
+        capture_days = {(truth.zone_id, truth.timestamp): truth.day for truth in truths}
+        for observation in observations:
+            day = capture_days[observation.zone_id, observation.timestamp]
+            day_values = features_by_zone[observation.zone_id][day]
+            for name, value in observation.readings.items():
+                index = _FEATURE_INDICES.get(READING_ALIASES.get(name, name))
+                if index is not None and math.isfinite(value):
+                    day_values[index] = value
+                    day_values[len(SYNTHETIC_FEATURE_NAMES) + index] = 1.0
 
-        for zone_id in zone_ids:
-            daily_values = values_by_zone[zone_id]
-            raw_features = np.zeros((days, len(INPUT_NAMES)), dtype=np.float32)
-            for day, feature_values in enumerate(daily_values):
-                for feature_index, value in enumerate(feature_values):
-                    if value is not None:
-                        raw_features[day, feature_index] = value
-                        raw_features[day, len(SYNTHETIC_FEATURE_NAMES) + feature_index] = 1.0
-
+        for zone_id, labels in truths_by_zone.items():
+            raw_features = features_by_zone[zone_id]
             onset_labels = np.zeros((days, len(SYNTHETIC_HAZARDS)), dtype=np.float32)
-            previous = {HazardType.FLOOD: False, HazardType.FIRE: False}
-            for truth in truths_by_zone[zone_id]:
-                current = {HazardType.FLOOD: truth.flood, HazardType.FIRE: truth.fire}
-                for index, hazard in enumerate((HazardType.FLOOD, HazardType.FIRE)):
-                    onset_labels[truth.day, index] = float(current[hazard] and not previous[hazard])
-                previous = current
+            previous = dict.fromkeys(HAZARDS, False)
+            for truth in sorted(labels, key=lambda label: label.day):
+                for index, hazard in enumerate(HAZARDS):
+                    onset_labels[truth.day, index] = float(truth.labels[hazard] and not previous[hazard])
+                previous = truth.labels
 
             final_input_day = days - horizon_days
             for end_day in range(window_steps - 1, final_input_day):
@@ -133,9 +123,18 @@ def _classification_metrics(probabilities: np.ndarray, targets: np.ndarray) -> d
     return result
 
 
+def _check_class_coverage(targets: np.ndarray, partition: str) -> None:
+    if not len(targets):
+        raise ValueError(f"The {partition} split contains no temporal windows")
+    for index, hazard in enumerate(SYNTHETIC_HAZARDS):
+        if not targets[:, index].any() or targets[:, index].all():
+            raise ValueError(f"The {partition} split needs positive and negative {hazard} forecast windows")
+
+
 def train_synthetic_model(
     *,
     output: str | Path = "models/aerosentinel-risk-synthetic.pt",
+    data: str | Path | None = None,
     seeds: int = 16,
     zones_per_seed: int = 6,
     days: int = 365,
@@ -156,29 +155,40 @@ def train_synthetic_model(
     except ImportError as exc:
         raise RuntimeError("Install a Python/PyTorch-compatible environment with `pip install -e \"python[ml]\"`.") from exc
 
-    features, targets, scenario_ids = build_synthetic_windows(
-        seeds=seeds,
-        zones_per_seed=zones_per_seed,
-        days=days,
-        window_steps=window_steps,
-        horizon_days=horizon_days,
-    )
-    rng = random.Random(seed)
-    available_seeds = sorted(set(int(value) for value in scenario_ids))
-    validation_count = max(1, min(len(available_seeds) - 1, round(len(available_seeds) * validation_fraction)))
-    validation_seeds = set(rng.sample(available_seeds, validation_count))
-    train_indices = np.flatnonzero(~np.isin(scenario_ids, list(validation_seeds)))
-    validation_indices = np.flatnonzero(np.isin(scenario_ids, list(validation_seeds)))
-    if len(train_indices) == 0 or len(validation_indices) == 0:
-        raise ValueError("seed split produced an empty training or validation set")
+    dataset_format = "aerosentinel-2d-synthetic/1"
+    test_seeds: list[int] = []
+    if data is None:
+        features, targets, scenario_ids = build_synthetic_windows(
+            seeds=seeds,
+            zones_per_seed=zones_per_seed,
+            days=days,
+            window_steps=window_steps,
+            horizon_days=horizon_days,
+        )
+        available_seeds = sorted(set(scenario_ids.tolist()))
+        count = max(1, min(len(available_seeds) - 1, round(len(available_seeds) * validation_fraction)))
+        validation_seeds = sorted(random.Random(seed).sample(available_seeds, count))
+        train_seeds = sorted(set(available_seeds) - set(validation_seeds))
+    else:
+        root = Path(data)
+        manifest = read_manifest(root)
+        dataset_format = manifest.format
+        train_seeds = manifest.splits["train"].seeds
+        validation_seeds = manifest.splits["validation"].seeds
+        test_seeds = manifest.splits["test"].seeds
+        features, targets, scenario_ids = _build_windows(
+            read_histories(root, manifest, ("train", "validation")),
+            window_steps=window_steps,
+            horizon_days=horizon_days,
+        )
+
+    train_indices = np.flatnonzero(np.isin(scenario_ids, train_seeds))
+    validation_indices = np.flatnonzero(np.isin(scenario_ids, validation_seeds))
 
     train_targets = targets[train_indices]
     validation_targets = targets[validation_indices]
-    for index, hazard in enumerate(SYNTHETIC_HAZARDS):
-        if not train_targets[:, index].any() or not validation_targets[:, index].any():
-            raise ValueError(f"held-out seed split must contain positive {hazard} examples in both partitions")
-        if train_targets[:, index].all() or validation_targets[:, index].all():
-            raise ValueError(f"held-out seed split must contain negative {hazard} examples in both partitions")
+    _check_class_coverage(train_targets, "train")
+    _check_class_coverage(validation_targets, "validation")
 
     continuous_count = len(SYNTHETIC_FEATURE_NAMES)
     training_values = features[train_indices, :, :continuous_count]
@@ -274,7 +284,7 @@ def train_synthetic_model(
     metrics = _classification_metrics(probabilities, validation_targets)
     metadata = {
         "created_at": datetime.now(timezone.utc).isoformat(),
-        "training_dataset": "aerosentinel-2d-synthetic/1",
+        "training_dataset": dataset_format,
         "validation_scope": "held-out scenario seeds from the same synthetic generator",
         "deployable": False,
         "feature_names": list(SYNTHETIC_FEATURE_NAMES),
@@ -282,11 +292,11 @@ def train_synthetic_model(
         "hazard_names": list(SYNTHETIC_HAZARDS),
         "window_steps": window_steps,
         "forecast_horizon_days": horizon_days,
-        "scenario_count": len(available_seeds),
-        "training_scenario_count": len(available_seeds) - validation_count,
-        "validation_scenario_count": validation_count,
-        "training_scenarios": sorted(set(int(value) for value in scenario_ids[train_indices])),
-        "validation_scenarios": sorted(validation_seeds),
+        "scenario_count": len(train_seeds) + len(validation_seeds),
+        "training_scenario_count": len(train_seeds),
+        "validation_scenario_count": len(validation_seeds),
+        "training_scenarios": train_seeds,
+        "validation_scenarios": validation_seeds,
         "window_count": len(features),
         "training_window_count": len(train_indices),
         "validation_window_count": len(validation_indices),
@@ -299,6 +309,26 @@ def train_synthetic_model(
         },
         "validation_metrics": metrics,
     }
+    test_results: dict[str, Any] = {}
+    if data is not None:
+        test_features, test_targets, _ = _build_windows(
+            read_histories(root, manifest, ("test",)),
+            window_steps=window_steps,
+            horizon_days=horizon_days,
+        )
+        _check_class_coverage(test_targets, "test")
+        test_features[:, :, :continuous_count] = (test_features[:, :, :continuous_count] - means) / scales
+        with torch.no_grad():
+            test_x = torch.as_tensor(test_features, device=target_device)
+            test_probabilities = torch.sigmoid(model.forward_logits(test_x)).cpu().numpy()
+        test_results["test_metrics"] = _classification_metrics(test_probabilities, test_targets)
+        metadata.update({
+            "scenario_count": metadata["scenario_count"] + len(test_seeds),
+            "window_count": len(features) + len(test_features),
+            "test_scenario_count": len(test_seeds),
+            "test_scenarios": test_seeds,
+            "test_window_count": len(test_features),
+        })
     artifact = {
         "artifact_format": "aerosentinel-risk/1",
         "model_config": model_config,
@@ -307,6 +337,7 @@ def train_synthetic_model(
         "feature_scales": scales.tolist(),
         "metadata": metadata,
         "validation_metrics": metrics,
+        **test_results,
     }
 
     output_path = Path(output)
@@ -325,6 +356,7 @@ def train_synthetic_model(
         "training_loss": train_losses,
         "validation_loss_by_epoch": validation_losses,
         "validation_metrics": metrics,
+        **test_results,
     }
     metrics_path.write_text(json.dumps(metrics_document, indent=2, allow_nan=False), encoding="utf-8")
     return {"artifact": str(output_path), "metrics": str(metrics_path), **metrics_document}
@@ -333,6 +365,7 @@ def train_synthetic_model(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", default="models/aerosentinel-risk-synthetic.pt")
+    parser.add_argument("--data", type=Path, help="Exported history directory with fixed scenario splits")
     parser.add_argument("--seeds", type=int, default=16)
     parser.add_argument("--zones-per-seed", type=int, default=6)
     parser.add_argument("--days", type=int, default=365)
@@ -347,6 +380,7 @@ def main() -> None:
     try:
         result = train_synthetic_model(
             output=args.output,
+            data=args.data,
             seeds=args.seeds,
             zones_per_seed=args.zones_per_seed,
             days=args.days,
@@ -358,7 +392,7 @@ def main() -> None:
             seed=args.seed,
             device=args.device,
         )
-    except (ValueError, RuntimeError) as exc:
+    except (OSError, ValueError, RuntimeError) as exc:
         parser.error(str(exc))
     print(json.dumps(result, indent=2))
 

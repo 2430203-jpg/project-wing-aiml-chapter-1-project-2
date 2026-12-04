@@ -129,6 +129,31 @@ held-out scenarios and real sensor data before using its scores to drive operati
 
 ## Synthetic-only model smoke tests
 
+### Generate six months of observations
+
+Run these PowerShell commands from the repository root. The exporter works offline. The second
+command uses the optional Python `ml` dependencies described above.
+
+```powershell
+.\.venv\Scripts\python.exe .\scripts\generate_synthetic_history.py `
+  --output .\runs\b2-six-month --days 180 --seeds 12 --zones-per-seed 5 --seed 42
+
+.\.venv\Scripts\python.exe .\scripts\train_synthetic_risk.py `
+  --data .\runs\b2-six-month --output .\runs\b2-six-month-risk.pt --device cpu
+```
+
+Use a new output directory for each export. `manifest.json` records the date range, production
+schema version, scenario seeds, and label counts. Each scenario has a production `Observation`
+in every line of `observations.jsonl`, with matching daily flood and fire labels in
+`ground_truth.jsonl`. Matching records share a region, zone, and timestamp.
+
+Entire scenarios belong to `train`, `validation`, or `test`. The trainer uses validation to
+select a checkpoint, then reports test metrics for that checkpoint in the `.metrics.json` file.
+By default, each window uses 14 days of observations to predict the start of a hazard during the
+next three days. Run the exporter with `--help` for date range and scenario options.
+
+### Run the built-in generators
+
 The available Unreal export does not contain usable bounding-box labels or enough complete
 multi-hazard sequences for honest held-out evaluation. For repeatable pipeline checks, generate
 separate synthetic datasets and train non-deployable baselines:

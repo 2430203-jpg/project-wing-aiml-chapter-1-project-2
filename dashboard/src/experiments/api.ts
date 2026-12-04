@@ -124,8 +124,8 @@ export async function request<T>(path: string, options?: RequestInit): Promise<T
   return body as T;
 }
 
-export function write<T>(path: string, body: unknown, method = "POST"): Promise<T> {
-  return request<T>(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+export function write<T>(path: string, body: unknown, method = "POST", signal?: AbortSignal): Promise<T> {
+  return request<T>(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal });
 }
 
 export function issue(run: Run, action: string, target?: Point, incidentId?: string, commandId = id("cmd")) {

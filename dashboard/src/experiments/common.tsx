@@ -29,8 +29,8 @@ function MapEvents({ bounds, onPick }: { bounds: Bounds; onPick?: (point: Point)
   return null;
 }
 
-export function MissionMap({ scenario, planned = [], path = [], position, home, target, showHazards = false, onPick }: {
-  scenario: Scenario; planned?: Point[]; path?: Point[]; position?: Point; home?: Point; target?: Point;
+export function MissionMap({ scenario, planned = [], waypoints = [], path = [], position, home, target, showHazards = false, onPick }: {
+  scenario: Scenario; planned?: Point[]; waypoints?: Point[]; path?: Point[]; position?: Point; home?: Point; target?: Point;
   showHazards?: boolean; onPick?: (point: Point) => void;
 }) {
   const b = scenario.bounds;
@@ -52,9 +52,13 @@ export function MissionMap({ scenario, planned = [], path = [], position, home, 
       radius={8} pathOptions={{ color: hazard.kind === "fire" ? "#fb7185" : "#53a8f5", fillOpacity: .9 }}>
       <Tooltip>{label(hazard.kind)} · trigger +{hazard.trigger_s} s</Tooltip>
     </CircleMarker>)}
-    {planned.length > 0 && <Polyline positions={planned.map(latlon)} pathOptions={{ color: "#60a5fa", dashArray: "6 6" }} />}
+    {planned.length > 1 && <Polyline positions={planned.map(latlon)} interactive={false} pathOptions={{ color: "#60a5fa", dashArray: "6 6" }} />}
     {path.length > 0 && <Polyline positions={path.map(latlon)} pathOptions={{ color: "#34d399" }} />}
     {home && <CircleMarker center={latlon(home)} radius={9} pathOptions={{ color: "#d8c2ff", fillOpacity: .15 }}><Tooltip>Dock</Tooltip></CircleMarker>}
+    {waypoints.map((point, index) => <CircleMarker key={index} center={latlon(point)} radius={5}
+      pathOptions={{ color: "#60a5fa", fillOpacity: .9 }}>
+      <Tooltip permanent={waypoints.length <= 20} direction="top">{index + 1}</Tooltip>
+    </CircleMarker>)}
     {position && <CircleMarker center={latlon(position)} radius={7} pathOptions={{ color: "#34d399" }}><Tooltip>Drone</Tooltip></CircleMarker>}
     {target && <CircleMarker center={latlon(target)} radius={7} pathOptions={{ color: "#fbbf24" }}><Tooltip>Investigation target</Tooltip></CircleMarker>}
   </MapContainer>;
