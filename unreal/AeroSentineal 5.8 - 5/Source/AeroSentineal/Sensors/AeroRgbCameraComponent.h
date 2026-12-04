@@ -60,6 +60,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aero|Sensor")
 	bool bWriteAnnotations = true;
 
+	/**
+	 * Write a YOLO label file beside each frame: one row per hazard visible in that view, using the class
+	 * indices the run manifest declares. An empty file is a verified negative, not a lost label.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aero|Sensor")
+	bool bWriteYoloLabels = true;
+
 	UFUNCTION(BlueprintPure, Category = "Aero|Sensor")
 	UTextureRenderTarget2D* GetRenderTarget() const { return RenderTarget; }
 
@@ -71,6 +78,18 @@ protected:
 
 	/** Subclasses add their own measurement block to the frame record. */
 	virtual void AddSensorFields(TSharedRef<class FJsonObject> Root, double SimulationSeconds) const {}
+
+	/**
+	 * Project every live hazard into this camera's image plane and attach the result to the record.
+	 *
+	 * Returns the YOLO body of the label file. Runs synchronously at capture time, against the same
+	 * instant the frame is rendered, so a box can never describe a later pose than its image: the
+	 * capture context travels inside the record instead of being re-read when the readback lands.
+	 */
+	FString BuildImageAnnotations(TSharedRef<class FJsonObject> Record, const FString& LabelPath) const;
+
+	/** Pinhole projection of a world point to normalised image space. False when outside the frame. */
+	bool ProjectToImage(const FVector& WorldPoint, FVector2D& OutNormalised) const;
 
 private:
 	TArray<TWeakPtr<FImageWriteTask>> PendingImages;

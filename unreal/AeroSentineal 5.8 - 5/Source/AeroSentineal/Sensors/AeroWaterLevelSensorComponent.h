@@ -33,10 +33,20 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aero|Sensor")
 	bool bWriteRecordsToDisk = true;
 
+	/** Last non-dropped measured standing water, cm. Read by the flood detection condition. */
+	UFUNCTION(BlueprintPure, Category = "Aero|Sensor")
+	float GetLastMeasuredDepthCm() const { return LastMeasuredDepthCm; }
+
+	bool HasMeasuredDepth() const { return bHasMeasuredDepth; }
+
 protected:
 	virtual void CaptureSample(double SimulationSeconds) override;
 
 private:
+	float LastMeasuredDepthCm = 0.0f;
+
+	bool bHasMeasuredDepth = false;
+
 	FRandomStream ScenarioNoise;
 	bool bUseScenarioNoise = false;
 };

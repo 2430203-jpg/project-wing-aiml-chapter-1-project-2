@@ -37,6 +37,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aero|Sensor")
 	bool bWriteRecordsToDisk = true;
 
+	/** Last non-dropped measured soil moisture fraction. Read by the landslide detection condition. */
+	UFUNCTION(BlueprintPure, Category = "Aero|Sensor")
+	float GetLastMeasuredMoistureFraction() const { return LastMeasuredMoistureFraction; }
+
+	bool HasMeasuredMoisture() const { return bHasMeasuredMoisture; }
+
 protected:
 	virtual void CaptureSample(double SimulationSeconds) override;
+
+private:
+	float LastMeasuredMoistureFraction = 0.0f;
+
+	bool bHasMeasuredMoisture = false;
 };

@@ -5,6 +5,7 @@
 
 #include "Core/AeroGeoSubsystem.h"
 #include "Core/AeroSimClockSubsystem.h"
+#include "Core/AeroDatasetManifest.h"
 #include "Disaster/AeroFireActor.h"
 #include "Disaster/AeroFloodActor.h"
 #include "Disaster/AeroGroundTruthRecorder.h"
@@ -158,6 +159,9 @@ bool UAeroDisasterSubsystem::ApplyExperimentScenario(const FJsonObject& Scenario
 	ScenarioSeed = static_cast<int32>(Seed);
 	ScenarioStartSimSeconds = Clock->GetSimulationSeconds();
 	bScenarioRunning = true;
+	// The external owner supplied this run id, so the manifest is written against it before the first
+	// capture can land, and a consumer finds the level origin and layout next to the records it describes.
+	AeroDataset::WriteRunManifest(World);
 	for (auto* Actor : NewActors)
 	{
 		Actor->FinishSpawning(Actor->GetActorTransform());

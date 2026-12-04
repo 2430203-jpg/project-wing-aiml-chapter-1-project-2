@@ -6,6 +6,7 @@
 
 class FJsonObject;
 class UAeroSensorComponent;
+class UWorld;
 
 /**
  * Shared record construction for every virtual sensor.
@@ -28,6 +29,20 @@ namespace AeroRecord
 	 * one home.
 	 */
 	AEROSENTINEAL_API TSharedRef<FJsonObject> BuildBaseRecord(const UAeroSensorComponent* Sensor, double SimulationSeconds);
+
+	/**
+	 * The coordinate contract this record's WGS84 values were produced under.
+	 *
+	 * Lat/lon alone is not self-describing: the same numeric pair means different places under two
+	 * different level origins, and without the origin stamped beside it a sample can never be told
+	 * apart from a sample captured against a different landscape. Derived by asking the world's
+	 * GeoReferencingSystem where its own (0,0,0) sits, so it is the transform that actually ran, not
+	 * a copy of what the settings claim.
+	 *
+	 * Falls back to the configured origin when the world has no GeoReferencingSystem, and says so in
+	 * origin_source so a consumer can quarantine rather than trust the fallback.
+	 */
+	AEROSENTINEAL_API TSharedRef<FJsonObject> BuildCrsBlock(const UWorld* World);
 
 	/**
 	 * Region containing a world point: region_id and region_name of the highest-priority containing zone.

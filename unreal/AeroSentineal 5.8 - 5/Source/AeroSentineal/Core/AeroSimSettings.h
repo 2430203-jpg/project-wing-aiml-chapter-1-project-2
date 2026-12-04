@@ -40,6 +40,9 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Scenario")
 	TSoftClassPtr<AAeroDisasterActor> FireActorClass;
 
+	UPROPERTY(config, EditAnywhere, Category = "Scenario")
+	TSoftClassPtr<AAeroDisasterActor> EarthquakeActorClass;
+
 	// ---------------------------------------------------------------- Time
 
 	/** Simulation seconds advanced per real second at start-up (e.g. 60 = one minute per second). */

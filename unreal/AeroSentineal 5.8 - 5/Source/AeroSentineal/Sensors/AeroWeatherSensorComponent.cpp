@@ -108,6 +108,7 @@ void UAeroWeatherSensorComponent::CaptureSample(double SimulationSeconds)
 		WeatherBlock->SetNumberField(TEXT("dropout_probability"), DropoutProbability);
 
 		Root->SetObjectField(TEXT("weather"), WeatherBlock);
+		SetLastMeasurement(WeatherBlock);
 
 		if (!bDropped)
 		{

@@ -20,6 +20,7 @@ class UAeroGasSensorComponent;
 class UAeroWaterLevelSensorComponent;
 class UAeroRainfallSensorComponent;
 class UAeroSoilMoistureSensorComponent;
+class UAeroSeismicSensorComponent;
 class UAeroTelemetryComponent;
 class UUserWidget;
 class FAeroFlightReport;
@@ -297,6 +298,13 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Aero|Drone")
 	UAeroSoilMoistureSensorComponent* GetSoilMoistureSensor() const { return SoilMoistureSensor; }
+
+	/** Seismic channel: normalised ground shaking. What the earthquake condition reads. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Aero|Drone")
+	TObjectPtr<UAeroSeismicSensorComponent> SeismicSensor;
+
+	UFUNCTION(BlueprintPure, Category = "Aero|Drone")
+	UAeroSeismicSensorComponent* GetSeismicSensor() const { return SeismicSensor; }
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Aero|Drone")
 	TObjectPtr<UAeroTelemetryComponent> Telemetry;

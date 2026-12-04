@@ -50,9 +50,15 @@ void UAeroRainfallSensorComponent::CaptureSample(double SimulationSeconds)
 			GroundTruthRainfall + SensorBiasMmPerHour
 			+ AeroRecord::GaussianSample(SampleCount, SimulationSeconds, SaltNoise) * SensorNoiseSigmaMmPerHour);
 		Rain->SetNumberField(TEXT("rainfall_mm_per_hour_measured"), MeasuredRainfall);
+
+		// Held for the landslide condition, which needs rainfall beside soil moisture: wet soil alone is
+		// every valley in the monsoon, so the pair is what has to be measured.
+		LastMeasuredMmPerHour = MeasuredRainfall;
+		bHasMeasuredRainfall = true;
 	}
 
 	Root->SetObjectField(TEXT("rainfall"), Rain);
+	SetLastMeasurement(Rain);
 
 	if (bWriteRecordsToDisk)
 	{

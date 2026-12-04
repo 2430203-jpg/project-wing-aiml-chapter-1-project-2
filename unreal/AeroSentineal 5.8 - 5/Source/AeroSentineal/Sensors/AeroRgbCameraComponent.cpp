@@ -17,6 +17,12 @@
 #include "RenderGraphUtils.h"
 #include "RHIGPUReadback.h"
 #include "Sensors/AeroRecordWriter.h"
+#include "HAL/FileManager.h"
+#include "Misc/FileHelper.h"
+#include "CollisionQueryParams.h"
+#include "Engine/World.h"
+#include "Core/AeroDatasetManifest.h"
+#include "Disaster/AeroDisasterSubsystem.h"
 
 namespace
 {
@@ -71,9 +77,10 @@ namespace
 	{
 	public:
 		FAnnotatedFrame(TSharedRef<FImageWriteTask> InImage, TSharedPtr<FJsonObject> InRecord,
-			const FString& InDirectory, const FString& InName, TSharedPtr<FAeroFlightReport> InReport, const FString& InSensor)
+			const FString& InDirectory, const FString& InName, TSharedPtr<FAeroFlightReport> InReport, const FString& InSensor,
+			const FString& InLabelPath, const FString& InLabelText)
 			: Image(MoveTemp(InImage)), Record(MoveTemp(InRecord)), Directory(InDirectory), Name(InName),
-			  Report(MoveTemp(InReport)), Sensor(InSensor) {}
+			  Report(MoveTemp(InReport)), Sensor(InSensor), LabelPath(InLabelPath), LabelText(InLabelText) {}
 
 		bool RunTask() override
 		{
@@ -83,6 +90,13 @@ namespace
 				return false;
 			}
 			if (Report) Report->CompleteCamera(Sensor, true);
+			if (!LabelPath.IsEmpty())
+			{
+				// Written even when empty: a frame containing no hazard is a verified negative, and a
+				// missing file would be indistinguishable from a label that was never produced.
+				IFileManager::Get().MakeDirectory(*FPaths::GetPath(LabelPath), true);
+				FFileHelper::SaveStringToFile(LabelText, *LabelPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+			}
 			return !Record || !AeroRecord::SaveRecord(Record.ToSharedRef(), Directory, Name).IsEmpty();
 		}
 
@@ -104,6 +118,7 @@ namespace
 		FString Directory, Name;
 		TSharedPtr<FAeroFlightReport> Report;
 		FString Sensor;
+		FString LabelPath, LabelText;
 	};
 }
 
@@ -155,19 +170,34 @@ void UAeroRgbCameraComponent::CaptureSample(double SimulationSeconds)
 
 	const FString Directory = AeroRecord::BuildSensorDirectory(this);
 	const FString Name = AeroRecord::BuildBaseFileName(this);
+	const FString LabelPath = FPaths::Combine(Directory, Name + TEXT(".txt"));
+	FString LabelText;
 	TSharedPtr<FJsonObject> Record;
 	if (bWriteAnnotations)
 	{
 		Record = AeroRecord::BuildBaseRecord(this, SimulationSeconds);
 		TSharedRef<FJsonObject> Camera = MakeShared<FJsonObject>();
+		const double TanHalfHorizontal = FMath::Tan(FMath::DegreesToRadians(static_cast<double>(FOVAngle) * 0.5));
 		Camera->SetNumberField(TEXT("width"), ResolutionX);
 		Camera->SetNumberField(TEXT("height"), ResolutionY);
 		Camera->SetNumberField(TEXT("fov_deg"), FOVAngle);
+		// Pinhole intrinsics, so a consumer can project ground truth into the frame without guessing at
+		// this camera's model. FOVAngle is horizontal, which is the convention SceneCaptureComponent2D uses.
+		Camera->SetNumberField(TEXT("fx_px"), (ResolutionX * 0.5) / TanHalfHorizontal);
+		Camera->SetNumberField(TEXT("fy_px"), (ResolutionY * 0.5) / (TanHalfHorizontal * (static_cast<double>(ResolutionY) / ResolutionX)));
+		Camera->SetNumberField(TEXT("cx_px"), ResolutionX * 0.5);
+		Camera->SetNumberField(TEXT("cy_px"), ResolutionY * 0.5);
 		Record->SetObjectField(TEXT("camera"), Camera);
 		AddSensorFields(Record.ToSharedRef(), SimulationSeconds);
 		if (bExport)
 		{
 			Record->SetStringField(TEXT("frame_file"), Name + TEXT(".png"));
+			if (bWriteYoloLabels)
+			{
+				// Built now, not when the pixel readback lands: the boxes must describe the instant this
+				// frame was rendered, and by readback time the airframe and the hazards have moved on.
+				LabelText = BuildImageAnnotations(Record.ToSharedRef(), LabelPath);
+			}
 		}
 		else
 		{
@@ -187,17 +217,17 @@ void UAeroRgbCameraComponent::CaptureSample(double SimulationSeconds)
 		ConfigureFrame(*Image);
 		PendingImages.Add(Image);
 		ReadCameraPixels(RenderTarget->GameThread_GetRenderTargetResource(),
-			[Queue, Image, Record, Directory, Name, Report, Sensor = SensorName](TUniquePtr<FImagePixelData> Pixels)
+			[Queue, Image, Record, Directory, Name, Report, Sensor = SensorName, LabelPath, LabelText](TUniquePtr<FImagePixelData> Pixels)
 			{
 				if (Pixels && Pixels->GetType() == EImagePixelType::Color)
 				{
 					Image->PixelData = MoveTemp(Pixels);
-					if (Queue->Enqueue(MakeUnique<FAnnotatedFrame>(Image, Record, Directory, Name, Report, Sensor), false).IsValid())
+					if (Queue->Enqueue(MakeUnique<FAnnotatedFrame>(Image, Record, Directory, Name, Report, Sensor, LabelPath, LabelText), false).IsValid())
 					{
 						return;
 					}
 				}
-				FAnnotatedFrame(Image, Record, Directory, Name, Report, Sensor).OnAbandoned();
+				FAnnotatedFrame(Image, Record, Directory, Name, Report, Sensor, LabelPath, LabelText).OnAbandoned();
 			});
 	}
 	RegisterSample(SimulationSeconds);
@@ -211,4 +241,153 @@ void UAeroRgbCameraComponent::ConfigureFrame(FImageWriteTask& Image) const
 		Pixels->SetSRGB(bSourceSRGB);
 	});
 	Image.AddPreProcessorToSetAlphaOpaque();
+}
+
+bool UAeroRgbCameraComponent::ProjectToImage(const FVector& WorldPoint, FVector2D& OutNormalised) const
+{
+	if (!SceneCapture || ResolutionX <= 0 || ResolutionY <= 0)
+	{
+		return false;
+	}
+
+	// Camera space: +X along the optical axis, +Y to the right, +Z up.
+	const FVector Local = SceneCapture->GetComponentTransform().InverseTransformPosition(WorldPoint);
+	if (Local.X <= 1.0)
+	{
+		// At or behind the near plane: the perspective divide there means nothing.
+		return false;
+	}
+
+	const double TanHalfHorizontal = FMath::Tan(FMath::DegreesToRadians(static_cast<double>(FOVAngle) * 0.5));
+	const double TanHalfVertical = TanHalfHorizontal * (static_cast<double>(ResolutionY) / static_cast<double>(ResolutionX));
+
+	OutNormalised.X = ((Local.Y / Local.X) / TanHalfHorizontal) * 0.5 + 0.5;
+	// Image rows run down, world +Z runs up.
+	OutNormalised.Y = 0.5 - ((Local.Z / Local.X) / TanHalfVertical) * 0.5;
+
+	return OutNormalised.X >= 0.0 && OutNormalised.X <= 1.0
+		&& OutNormalised.Y >= 0.0 && OutNormalised.Y <= 1.0;
+}
+
+FString UAeroRgbCameraComponent::BuildImageAnnotations(TSharedRef<FJsonObject> Record, const FString& LabelPath) const
+{
+	TArray<TSharedPtr<FJsonValue>> Entries;
+	FString LabelText;
+
+	UWorld* World = GetWorld();
+	const UAeroDisasterSubsystem* Disasters = World ? World->GetSubsystem<UAeroDisasterSubsystem>() : nullptr;
+	if (!World || !Disasters)
+	{
+		Record->SetStringField(TEXT("annotation_status"), TEXT("no_disaster_subsystem"));
+		return LabelText;
+	}
+
+	TArray<FAeroDisasterInstance> Instances;
+	Disasters->GetInstances(Instances);
+
+	const FVector CameraLocation = GetComponentLocation();
+	int32 VisibleCount = 0;
+
+	for (const FAeroDisasterInstance& Instance : Instances)
+	{
+		if (Instance.Phase == EAeroDisasterPhase::Idle || Instance.Phase == EAeroDisasterPhase::Terminated)
+		{
+			continue;
+		}
+
+		const int32 ClassIndex = AeroDataset::GetLabelClassIndex(Instance.DisasterType);
+		if (ClassIndex == INDEX_NONE)
+		{
+			continue;
+		}
+
+		const double RadiusCm = FMath::Max(static_cast<double>(Instance.AffectedRadiusCm), 100.0);
+
+		// Silhouette proxy: the footprint ring at ground level and the same ring one footprint radius up.
+		// Two rings bracket the flame body and the smoke column without needing per-vertex geometry.
+		double MinX = 1.0;
+		double MinY = 1.0;
+		double MaxX = 0.0;
+		double MaxY = 0.0;
+		bool bInFrame = false;
+
+		for (int32 Ring = 0; Ring < 2; ++Ring)
+		{
+			const double RingZ = Instance.Origin.Z + (Ring == 0 ? 0.0 : RadiusCm);
+			for (int32 Step = 0; Step < 8; ++Step)
+			{
+				const double Angle = (2.0 * PI * Step) / 8.0;
+				const FVector Point(
+					Instance.Origin.X + FMath::Cos(Angle) * RadiusCm,
+					Instance.Origin.Y + FMath::Sin(Angle) * RadiusCm,
+					RingZ);
+
+				FVector2D Normalised;
+				if (!ProjectToImage(Point, Normalised))
+				{
+					continue;
+				}
+
+				bInFrame = true;
+				MinX = FMath::Min(MinX, Normalised.X);
+				MinY = FMath::Min(MinY, Normalised.Y);
+				MaxX = FMath::Max(MaxX, Normalised.X);
+				MaxY = FMath::Max(MaxY, Normalised.Y);
+			}
+		}
+
+		if (!bInFrame)
+		{
+			continue;
+		}
+
+		// A hazard beyond a ridge still projects into the frame but is not in the picture. The trace stops
+		// just short of the footprint so the ground the hazard stands on cannot occlude it against itself.
+		const FVector Centre = Instance.Origin + FVector(0.0, 0.0, RadiusCm * 0.5);
+		const FVector TraceEnd = CameraLocation + (Centre - CameraLocation) * 0.98;
+		FHitResult Hit;
+		FCollisionQueryParams Query(SCENE_QUERY_STAT(AeroAnnotationOcclusion), false, GetOwner());
+		const bool bOccluded = World->LineTraceSingleByChannel(Hit, CameraLocation, TraceEnd, ECC_Visibility, Query);
+
+		const double BoxLeft = FMath::Clamp(MinX, 0.0, 1.0);
+		const double BoxTop = FMath::Clamp(MinY, 0.0, 1.0);
+		const double BoxWidth = FMath::Clamp(MaxX, 0.0, 1.0) - BoxLeft;
+		const double BoxHeight = FMath::Clamp(MaxY, 0.0, 1.0) - BoxTop;
+
+		TSharedRef<FJsonObject> Entry = MakeShared<FJsonObject>();
+		Entry->SetStringField(TEXT("instance_id"), Instance.InstanceId);
+		Entry->SetStringField(TEXT("disaster_type"), AeroDisasterNames::TypeToName(Instance.DisasterType));
+		Entry->SetNumberField(TEXT("label_class_index"), ClassIndex);
+		Entry->SetStringField(TEXT("disaster_phase"), AeroDisasterNames::PhaseToName(Instance.Phase));
+		Entry->SetNumberField(TEXT("severity"), Instance.Severity);
+		Entry->SetNumberField(TEXT("distance_to_camera_cm"), FVector::Dist(CameraLocation, Centre));
+		Entry->SetBoolField(TEXT("occluded"), bOccluded);
+		Entry->SetNumberField(TEXT("bbox_x_center"), BoxLeft + BoxWidth * 0.5);
+		Entry->SetNumberField(TEXT("bbox_y_center"), BoxTop + BoxHeight * 0.5);
+		Entry->SetNumberField(TEXT("bbox_width"), BoxWidth);
+		Entry->SetNumberField(TEXT("bbox_height"), BoxHeight);
+		Entries.Add(MakeShared<FJsonValueObject>(Entry));
+
+		// Only a hazard the optics can actually reach becomes a label. An occluded one stays in the
+		// record so the omission is auditable rather than silent.
+		if (!bOccluded && BoxWidth > 0.0 && BoxHeight > 0.0)
+		{
+			LabelText += FString::Printf(TEXT("%d %.6f %.6f %.6f %.6f\n"),
+				ClassIndex,
+				BoxLeft + BoxWidth * 0.5,
+				BoxTop + BoxHeight * 0.5,
+				BoxWidth,
+				BoxHeight);
+			++VisibleCount;
+		}
+	}
+
+	Record->SetStringField(TEXT("annotation_format"), TEXT("yolo_v1_class_xc_yc_w_h_normalised"));
+	Record->SetStringField(TEXT("occlusion_method"), TEXT("footprint_centre_line_trace"));
+	Record->SetNumberField(TEXT("hazards_in_scene"), Instances.Num());
+	Record->SetNumberField(TEXT("hazards_in_frame"), Entries.Num());
+	Record->SetNumberField(TEXT("hazards_visible"), VisibleCount);
+	Record->SetArrayField(TEXT("annotations"), Entries);
+	Record->SetStringField(TEXT("label_file"), FPaths::GetCleanFilename(LabelPath));
+	return LabelText;
 }

@@ -74,6 +74,7 @@ void UAeroGasSensorComponent::CaptureSample(double SimulationSeconds)
 	Gas->SetNumberField(TEXT("hazard_pm25_delta_ug_per_m3"), HazardDelta.Pm25DeltaUgPerM3);
 
 	Root->SetObjectField(TEXT("gas"), Gas);
+	SetLastMeasurement(Gas);
 
 	if (bWriteRecordsToDisk)
 	{

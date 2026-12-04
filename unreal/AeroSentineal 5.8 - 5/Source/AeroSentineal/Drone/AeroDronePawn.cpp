@@ -16,6 +16,7 @@
 #include "Sensors/AeroWaterLevelSensorComponent.h"
 #include "Sensors/AeroRainfallSensorComponent.h"
 #include "Sensors/AeroSoilMoistureSensorComponent.h"
+#include "Sensors/AeroSeismicSensorComponent.h"
 #include "Sensors/AeroTelemetryComponent.h"
 #include "Components/SceneComponent.h"
 #include "Sensors/AeroRecordWriter.h"
@@ -90,6 +91,9 @@ AAeroDronePawn::AAeroDronePawn()
 
 	SoilMoistureSensor = CreateDefaultSubobject<UAeroSoilMoistureSensorComponent>(TEXT("SoilMoistureSensor"));
 	SoilMoistureSensor->SetupAttachment(Body);
+
+	SeismicSensor = CreateDefaultSubobject<UAeroSeismicSensorComponent>(TEXT("SeismicSensor"));
+	SeismicSensor->SetupAttachment(Body);
 
 	Telemetry = CreateDefaultSubobject<UAeroTelemetryComponent>(TEXT("Telemetry"));
 	Telemetry->SetupAttachment(Body);

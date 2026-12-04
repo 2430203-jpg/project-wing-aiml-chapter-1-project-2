@@ -29,6 +29,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aero|Sensor")
 	bool bWriteRecordsToDisk = true;
 
+	/** Last non-dropped measured rainfall, mm/h. The landslide condition requires it beside moisture. */
+	UFUNCTION(BlueprintPure, Category = "Aero|Sensor")
+	float GetLastMeasuredMmPerHour() const { return LastMeasuredMmPerHour; }
+
+	bool HasMeasuredRainfall() const { return bHasMeasuredRainfall; }
+
 protected:
 	virtual void CaptureSample(double SimulationSeconds) override;
+
+private:
+	float LastMeasuredMmPerHour = 0.0f;
+
+	bool bHasMeasuredRainfall = false;
 };
