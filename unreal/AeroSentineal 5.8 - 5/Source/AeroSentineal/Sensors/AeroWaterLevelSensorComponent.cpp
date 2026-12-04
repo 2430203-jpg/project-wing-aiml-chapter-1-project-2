@@ -65,10 +65,17 @@ void UAeroWaterLevelSensorComponent::CaptureSample(double SimulationSeconds)
 		const float MeasuredDepthCm = FMath::Max(0.0f,
 			GroundTruthDepthCm + SensorBiasCm + Noise * SensorNoiseSigmaCm);
 		Water->SetNumberField(TEXT("water_depth_cm_measured"), MeasuredDepthCm);
+
+		// Held for the detection layer, which asks what the instrument last read rather than re-deriving
+		// it: a detector that recomputes the truth would detect the simulation, not the measurement.
+		LastMeasuredDepthCm = MeasuredDepthCm;
+		bHasMeasuredDepth = true;
+
 		Water->SetNumberField(TEXT("confidence"), FMath::Clamp(1.0f - DropoutProbability, 0.0f, 1.0f));
 	}
 
 	Root->SetObjectField(TEXT("water_level"), Water);
+	SetLastMeasurement(Water);
 
 	if (bWriteRecordsToDisk)
 	{

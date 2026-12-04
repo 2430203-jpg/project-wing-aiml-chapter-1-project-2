@@ -6,6 +6,8 @@
 #include "Components/SceneComponent.h"
 #include "AeroSensorComponent.generated.h"
 
+class FJsonObject;
+
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FAeroSensorSampleSignature, int32, SampleIndex, double, SimulationSeconds);
 
 /**
@@ -60,12 +62,15 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Aero|Sensor")
 	bool IsSensorEnabled() const { return bSensorEnabled; }
 
+	const FJsonObject* GetLastMeasurement() const { return LastMeasurement.Get(); }
+
 protected:
 	/** Called when a sample is due and the world has advanced. */
 	virtual void CaptureSample(double SimulationSeconds) PURE_VIRTUAL(UAeroSensorComponent::CaptureSample, );
 
 	/** Stamp and broadcast a completed sample. Derived classes call this last. */
 	void RegisterSample(double SimulationSeconds);
+	void SetLastMeasurement(TSharedRef<FJsonObject> Measurement) const { LastMeasurement = Measurement; }
 
 	UFUNCTION()
 	void HandleSimTimeAdvanced(double SimulationSeconds, float DeltaSimSeconds);
@@ -73,4 +78,5 @@ protected:
 	/** Sim seconds accumulated since the last sample. */
 	double PendingSimSeconds = 0.0;
 	uint64 LastCaptureFrame = MAX_uint64;
+	mutable TSharedPtr<FJsonObject> LastMeasurement;
 };

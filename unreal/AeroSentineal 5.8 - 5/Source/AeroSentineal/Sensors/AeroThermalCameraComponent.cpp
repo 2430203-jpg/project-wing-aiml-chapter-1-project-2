@@ -65,6 +65,7 @@ void UAeroThermalCameraComponent::AddSensorFields(TSharedRef<FJsonObject> Root, 
 	Thermal->SetNumberField(TEXT("dropout_probability"), DropoutProbability);
 	Thermal->SetStringField(TEXT("image_kind"), TEXT("false_colour"));
 	Root->SetObjectField(TEXT("thermal"), Thermal);
+	SetLastMeasurement(Thermal);
 
 	if (!bDropped)
 	{

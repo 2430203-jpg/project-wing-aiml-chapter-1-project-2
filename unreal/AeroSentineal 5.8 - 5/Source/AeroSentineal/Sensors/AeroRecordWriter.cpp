@@ -23,6 +23,8 @@
 #include "Disaster/AeroDisasterSubsystem.h"
 #include "Sensors/AeroSensorComponent.h"
 #include "World/AeroZoneVolume.h"
+#include "World/AeroRegionSubsystem.h"
+#include "Core/AeroDatasetManifest.h"
 
 namespace
 {
@@ -50,29 +52,31 @@ namespace AeroRecord
 			return false;
 		}
 
-		// Priority decides overlaps, so a floodplain record reads as the floodplain rather than the valley.
-		const AAeroZoneVolume* BestZone = nullptr;
-		for (TActorIterator<AAeroZoneVolume> It(const_cast<UWorld*>(World)); It; ++It)
-		{
-			AAeroZoneVolume* Zone = *It;
-			if (!Zone || !Zone->ContainsLocation(WorldLocation))
-			{
-				continue;
-			}
-
-			if (!BestZone || Zone->Priority > BestZone->Priority)
-			{
-				BestZone = Zone;
-			}
-		}
-
-		if (!BestZone)
+		// Delegated to the region subsystem rather than re-implementing its loop: two copies of the
+		// containment and priority rule drifted apart before (they disagreed on the tie-break), and a
+		// record that names a different region than the subsystem reports is worse than no region at all.
+		const UAeroRegionSubsystem* Regions = World->GetSubsystem<UAeroRegionSubsystem>();
+		if (!Regions)
 		{
 			return false;
 		}
 
-		OutRegionId = ShortEnumName(UEnum::GetValueAsString(BestZone->ZoneId));
-		OutRegionName = BestZone->ZoneDisplayName.IsEmpty() ? OutRegionId : BestZone->ZoneDisplayName;
+		EAeroZoneId Zone = EAeroZoneId::None;
+		if (!Regions->TryGetZoneAtLocation(WorldLocation, Zone))
+		{
+			return false;
+		}
+
+		OutRegionId = UAeroRegionSubsystem::ZoneIdToName(Zone);
+		if (const AAeroZoneVolume* Volume = Regions->GetZoneVolume(Zone))
+		{
+			OutRegionName = Volume->ZoneDisplayName.IsEmpty() ? OutRegionId : Volume->ZoneDisplayName;
+		}
+		else
+		{
+			OutRegionName = OutRegionId;
+		}
+
 		return true;
 	}
 
@@ -116,6 +120,44 @@ namespace AeroRecord
 		return FString::Printf(TEXT("%s_%s_%06d"), *Sensor->SensorName.ToLower(), *TimestampToken, Sensor->SampleCount);
 	}
 
+	TSharedRef<FJsonObject> BuildCrsBlock(const UWorld* World)
+	{
+		const UAeroSimSettings* Settings = GetDefault<UAeroSimSettings>();
+
+		FGeographicCoordinates Origin;
+		Origin.Latitude = Settings ? Settings->OriginLatitude : 0.0;
+		Origin.Longitude = Settings ? Settings->OriginLongitude : 0.0;
+		Origin.Altitude = Settings ? Settings->OriginAltitude : 0.0;
+
+		// Ask the world where its own origin sits rather than trusting the configuration: what a
+		// consumer needs is the transform that produced these numbers, not the one that was intended.
+		bool bFromGeoSystem = false;
+		if (World)
+		{
+			if (const UAeroGeoSubsystem* Geo = World->GetSubsystem<UAeroGeoSubsystem>())
+			{
+				FGeographicCoordinates EngineOrigin;
+				if (Geo->EngineToGeographic(FVector::ZeroVector, EngineOrigin))
+				{
+					Origin = EngineOrigin;
+					bFromGeoSystem = true;
+				}
+			}
+		}
+
+		TSharedRef<FJsonObject> Crs = MakeShared<FJsonObject>();
+		Crs->SetStringField(TEXT("horizontal_crs"), TEXT("EPSG:4326"));
+		Crs->SetStringField(TEXT("vertical_datum"), TEXT("wgs84_ellipsoid"));
+		Crs->SetStringField(TEXT("altitude_units"), TEXT("metres"));
+		Crs->SetStringField(TEXT("engine_axes"), TEXT("+X forward, +Y right, +Z up, centimetres"));
+		Crs->SetNumberField(TEXT("engine_origin_latitude"), Origin.Latitude);
+		Crs->SetNumberField(TEXT("engine_origin_longitude"), Origin.Longitude);
+		Crs->SetNumberField(TEXT("engine_origin_altitude_m"), Origin.Altitude);
+		Crs->SetStringField(TEXT("origin_source"),
+			bFromGeoSystem ? TEXT("georeferencing_system") : TEXT("settings_fallback"));
+		return Crs;
+	}
+
 	TSharedRef<FJsonObject> BuildBaseRecord(const UAeroSensorComponent* Sensor, double SimulationSeconds)
 	{
 		const UWorld* World = Sensor ? Sensor->GetWorld() : nullptr;
@@ -152,6 +194,11 @@ namespace AeroRecord
 			}
 		}
 		Root->SetStringField(TEXT("utc_iso"), UtcIso);
+		Root->SetStringField(TEXT("label_taxonomy_version"), AeroDataset::GetLabelTaxonomyVersion());
+
+		// Every record carries the frame it was measured in, so a sample can never again be read in the
+		// wrong place just because the level origin changed between runs.
+		Root->SetObjectField(TEXT("crs"), BuildCrsBlock(World));
 
 		// Pose in both frames from the one code path that owns the WGS84 contract.
 		const FVector Location = Sensor ? Sensor->GetComponentLocation() : FVector::ZeroVector;
@@ -195,6 +242,24 @@ namespace AeroRecord
 		Region->SetStringField(TEXT("region_id"), RegionId);
 		Region->SetStringField(TEXT("region_name"), RegionName);
 		Region->SetBoolField(TEXT("inside_zone_volume"), bInZone);
+
+		// The zone boxes are semantic regions, not a tiling, so a sample taken in the gap between two of
+		// them is inside no zone. That is a true statement about the level and is kept in
+		// inside_zone_volume, but it left a large share of records with region_id "None" and no area a
+		// consumer could stratify by. The nearest zone is therefore written alongside, with the distance
+		// that justifies it, so a consumer can either use it or reject it on distance.
+		Region->SetStringField(TEXT("region_source"), bInZone ? TEXT("inside_zone_volume") : TEXT("none"));
+		if (const UAeroRegionSubsystem* Regions = World ? World->GetSubsystem<UAeroRegionSubsystem>() : nullptr)
+		{
+			EAeroZoneId Nearest = EAeroZoneId::None;
+			float NearestDistanceCm = 0.0f;
+			if (Regions->ResolveNearestZone(Location, Nearest, NearestDistanceCm))
+			{
+				Region->SetStringField(TEXT("nearest_region_id"), UAeroRegionSubsystem::ZoneIdToName(Nearest));
+				Region->SetNumberField(TEXT("nearest_region_distance_cm"), NearestDistanceCm);
+			}
+		}
+
 		Root->SetObjectField(TEXT("region"), Region);
 
 		// Vehicle context, present only for sensors mounted on the airframe.
@@ -220,9 +285,15 @@ namespace AeroRecord
 		FAeroGroundTruth DisasterTruth;
 		bool bHazardFound = false;
 
+		// Complete label set. A sample point can sit inside a flood footprint and a fire's smoke at the
+		// same instant, and the dominant-only query returns whichever family is momentarily less severe,
+		// so the other one was never written and a detector learned a real hazard as background.
+		TArray<FAeroGroundTruth> AllTruths;
+
 		if (Disasters)
 		{
 			bHazardFound = Disasters->GetGroundTruthAtLocation(Location, DisasterTruth);
+			Disasters->GetGroundTruthsAtLocation(Location, AllTruths);
 		}
 
 		if (bHazardFound)
@@ -235,12 +306,43 @@ namespace AeroRecord
 			GroundTruth->SetNumberField(TEXT("distance_to_origin_cm"), DisasterTruth.DistanceToOriginCm);
 			GroundTruth->SetNumberField(TEXT("water_depth_cm"), DisasterTruth.WaterDepthCm);
 			GroundTruth->SetNumberField(TEXT("fire_intensity"), DisasterTruth.FireIntensity);
+			GroundTruth->SetNumberField(TEXT("seismic_intensity"), DisasterTruth.SeismicIntensity);
 		}
 		else
 		{
 			GroundTruth->SetStringField(TEXT("disaster_type"), TEXT("None"));
 			GroundTruth->SetStringField(TEXT("disaster_phase"), TEXT("Idle"));
 		}
+
+		TArray<TSharedPtr<FJsonValue>> TruthEntries;
+		TruthEntries.Reserve(AllTruths.Num());
+		for (const FAeroGroundTruth& Truth : AllTruths)
+		{
+			TSharedRef<FJsonObject> Entry = MakeShared<FJsonObject>();
+			Entry->SetStringField(TEXT("disaster_type"), AeroDisasterNames::TypeToName(Truth.DisasterType));
+			Entry->SetNumberField(TEXT("label_class_index"), AeroDataset::GetLabelClassIndex(Truth.DisasterType));
+			Entry->SetStringField(TEXT("disaster_phase"), AeroDisasterNames::PhaseToName(Truth.DisasterPhase));
+			Entry->SetStringField(TEXT("instance_id"), Truth.InstanceId);
+			Entry->SetNumberField(TEXT("severity"), Truth.Severity);
+			Entry->SetNumberField(TEXT("affected_radius_cm"), Truth.AffectedRadiusCm);
+			Entry->SetNumberField(TEXT("distance_to_origin_cm"), Truth.DistanceToOriginCm);
+			if (Truth.WaterDepthCm > 0.0f)
+			{
+				Entry->SetNumberField(TEXT("water_depth_cm"), Truth.WaterDepthCm);
+			}
+			if (Truth.FireIntensity > 0.0f)
+			{
+				Entry->SetNumberField(TEXT("fire_intensity"), Truth.FireIntensity);
+			}
+			if (Truth.SeismicIntensity > 0.0f)
+			{
+				Entry->SetNumberField(TEXT("seismic_intensity"), Truth.SeismicIntensity);
+			}
+			TruthEntries.Add(MakeShared<FJsonValueObject>(Entry));
+		}
+
+		GroundTruth->SetNumberField(TEXT("hazard_count"), TruthEntries.Num());
+		GroundTruth->SetArrayField(TEXT("instances"), TruthEntries);
 
 		Root->SetObjectField(TEXT("ground_truth"), GroundTruth);
 

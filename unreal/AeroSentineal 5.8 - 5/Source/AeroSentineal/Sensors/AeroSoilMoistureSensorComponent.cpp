@@ -76,9 +76,15 @@ void UAeroSoilMoistureSensorComponent::CaptureSample(double SimulationSeconds)
 			+ AeroRecord::GaussianSample(SampleCount, SimulationSeconds, SaltNoise) * SensorNoiseSigmaFraction,
 			0.0f, 1.0f);
 		Soil->SetNumberField(TEXT("soil_moisture_fraction_measured"), MeasuredMoisture);
+
+		// Held for the detection layer, which asks what the instrument last read rather than
+		// re-deriving it: a detector that recomputed the truth would detect the simulation.
+		LastMeasuredMoistureFraction = MeasuredMoisture;
+		bHasMeasuredMoisture = true;
 	}
 
 	Root->SetObjectField(TEXT("soil_moisture"), Soil);
+	SetLastMeasurement(Soil);
 
 	if (bWriteRecordsToDisk)
 	{

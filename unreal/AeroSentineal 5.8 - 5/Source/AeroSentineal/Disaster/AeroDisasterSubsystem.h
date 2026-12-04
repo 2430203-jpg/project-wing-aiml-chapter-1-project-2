@@ -69,6 +69,21 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Aero|Disaster")
 	bool GetGroundTruthAtLocation(const FVector& WorldLocation, FAeroGroundTruth& OutGroundTruth) const;
 
+	/**
+	 * Every hazard whose footprint contains a world point, one entry per live instance, highest
+	 * severity first.
+	 *
+	 * GetGroundTruthAtLocation answers "what is the dominant label here", which is the right question
+	 * for a single-label detector but drops a co-located hazard: a fire burning on a floodplain resolves
+	 * to whichever family is momentarily more severe, so the other family would never reach the dataset
+	 * and a detector would be trained to call a real hazard background.
+	 *
+	 * An empty array means the point was inside no footprint - a verified negative when the sample was
+	 * actually taken, not a missing label.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Aero|Disaster")
+	void GetGroundTruthsAtLocation(const FVector& WorldLocation, TArray<FAeroGroundTruth>& OutGroundTruths) const;
+
 	/** Sum of every instance's atmospheric contribution at a world point. Never fails: no hazard is zero. */
 	UFUNCTION(BlueprintCallable, Category = "Aero|Disaster")
 	void GetEnvironmentalDeltaAt(const FVector& WorldLocation, FAeroEnvironmentalDelta& OutDelta) const;
@@ -93,6 +108,16 @@ public:
 	/** StopScenario followed by StartScenario: the episode boundary. */
 	UFUNCTION(BlueprintCallable, Category = "Aero|Disaster")
 	void ResetScenario(int32 Seed);
+	/**
+	 * Normalised ground shaking at a world point, 0..1, summed over every live earthquake instance.
+	 *
+	 * Shaking is not the same field as a footprint: it reaches outside the rupture, so this is a
+	 * separate query rather than another column of GetGroundTruthAtLocation. A point far from any
+	 * earthquake reads exactly 0, which is a verified calm reading and not a missing one.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Aero|Disaster")
+	float GetSeismicIntensityAtLocation(const FVector& Location) const;
+
 	bool ApplyExperimentScenario(const FJsonObject& Scenario, const FString& RunId, FString& Error);
 	float GetFloodDepthAtLocation(const FVector& Location) const;
 

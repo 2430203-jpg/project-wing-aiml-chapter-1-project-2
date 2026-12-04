@@ -14,6 +14,7 @@
 #include "Drone/AeroDockingStation.h"
 #include "Drone/AeroDronePawn.h"
 #include "Disaster/AeroDisasterActor.h"
+#include "Disaster/AeroEarthquakeActor.h"
 #include "Disaster/AeroFireActor.h"
 #include "Disaster/AeroFloodActor.h"
 #include "Disaster/AeroGroundTruthRecorder.h"
@@ -24,6 +25,7 @@
 #include "World/AeroHighlandLandscape.h"
 #include "World/AeroPatrolSubsystem.h"
 #include "HAL/IConsoleManager.h"
+#include "Core/AeroDatasetManifest.h"
 
 namespace
 {
@@ -39,10 +41,11 @@ namespace
 		{ EAeroDisasterType::Flood,            EAeroZoneId::RiverFloodplain },
 		{ EAeroDisasterType::ForestFire,       EAeroZoneId::Forest },
 		{ EAeroDisasterType::Landslide,        EAeroZoneId::Hilly },
-		{ EAeroDisasterType::StructuralDamage, EAeroZoneId::Village }
+		{ EAeroDisasterType::StructuralDamage, EAeroZoneId::Village },
+		{ EAeroDisasterType::Earthquake,       EAeroZoneId::Hilly }
 	};
 
-	const TCHAR* AnomalyHelp = TEXT("aero.Anomaly flood|landslide|fire|damage [here|zone], or aero.Anomaly status|clear");
+	const TCHAR* AnomalyHelp = TEXT("aero.Anomaly flood|landslide|fire|damage|quake [here|zone], or aero.Anomaly status|clear");
 	FAutoConsoleCommand AnomalyCommand(TEXT("aero.Anomaly"), AnomalyHelp,
 		FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateLambda(
 			[](const TArray<FString>& Args, UWorld* World, FOutputDevice& Out)
@@ -156,6 +159,35 @@ bool UAeroDisasterSubsystem::GetGroundTruthAtLocation(const FVector& WorldLocati
 	return OutGroundTruth.DisasterType != EAeroDisasterType::None;
 }
 
+void UAeroDisasterSubsystem::GetGroundTruthsAtLocation(const FVector& WorldLocation, TArray<FAeroGroundTruth>& OutGroundTruths) const
+{
+	OutGroundTruths.Reset();
+
+	for (const TObjectPtr<AAeroDisasterActor>& Entry : Instances)
+	{
+		const AAeroDisasterActor* Instance = Entry.Get();
+		if (!Instance)
+		{
+			continue;
+		}
+
+		const FAeroGroundTruth Candidate = Instance->GetGroundTruthAtLocation(WorldLocation);
+		if (Candidate.DisasterType == EAeroDisasterType::None)
+		{
+			continue;
+		}
+
+		OutGroundTruths.Add(Candidate);
+	}
+
+	// Highest severity first, so a consumer that reads only the head of the list still gets the same
+	// dominant label the single-truth query returns, and iterating the array is already ordered.
+	OutGroundTruths.Sort([](const FAeroGroundTruth& A, const FAeroGroundTruth& B)
+	{
+		return A.Severity > B.Severity;
+	});
+}
+
 void UAeroDisasterSubsystem::GetEnvironmentalDeltaAt(const FVector& WorldLocation, FAeroEnvironmentalDelta& OutDelta) const
 {
 	OutDelta = FAeroEnvironmentalDelta();
@@ -235,6 +267,10 @@ void UAeroDisasterSubsystem::StartScenario(int32 Seed)
 	if (auto* Hills = AAeroHighlandLandscape::ForWorld(World)) Hills->ResetSurfaceWater();
 	bScenarioRunning = true;
 
+	// Declare the run before the first record is written: the manifest is what tells a consumer which
+	// level origin, seed and layout the records it is about to read were produced under.
+	AeroDataset::WriteRunManifest(World);
+
 	FRandomStream Stream(Seed);
 
 	// Anchor on the docking station when the level has one, so the hazards sit in the same frame of
@@ -288,6 +324,26 @@ void UAeroDisasterSubsystem::ResetScenario(int32 Seed)
 	StartScenario(Seed);
 }
 
+float UAeroDisasterSubsystem::GetSeismicIntensityAtLocation(const FVector& Location) const
+{
+	float Total = 0.0f;
+
+	for (const TObjectPtr<AAeroDisasterActor>& Entry : Instances)
+	{
+		const AAeroEarthquakeActor* Quake = Cast<AAeroEarthquakeActor>(Entry.Get());
+		if (Quake == nullptr)
+		{
+			continue;
+		}
+
+		Total += Quake->GetSeismicIntensityAtLocation(Location);
+	}
+
+	// Two shocks on the same ground shake it harder than one, but a linear sum would let a pair of
+	// overlapping epicentres read above the instrument's full scale.
+	return FMath::Clamp(Total, 0.0f, 1.0f);
+}
+
 void UAeroDisasterSubsystem::RunAnomalyCommand(const TArray<FString>& Args, FOutputDevice& Output)
 {
 	const FString Cmd = Args.IsEmpty() ? FString() : Args[0].ToLower();
@@ -315,7 +371,8 @@ void UAeroDisasterSubsystem::RunAnomalyCommand(const TArray<FString>& Args, FOut
 	}
 	const TMap<FString, EAeroDisasterType> Types = {
 		{TEXT("flood"), EAeroDisasterType::Flood}, {TEXT("landslide"), EAeroDisasterType::Landslide},
-		{TEXT("fire"), EAeroDisasterType::ForestFire}, {TEXT("damage"), EAeroDisasterType::StructuralDamage}};
+		{TEXT("fire"), EAeroDisasterType::ForestFire}, {TEXT("damage"), EAeroDisasterType::StructuralDamage},
+		{TEXT("quake"), EAeroDisasterType::Earthquake}};
 	const auto* Type = Types.Find(Cmd);
 	const FString Site = Args.Num() > 1 ? Args[1].ToLower() : TEXT("here");
 	if (!Type || Args.Num() > 2 || (Site != TEXT("here") && Site != TEXT("zone")))
@@ -518,6 +575,8 @@ TSubclassOf<AAeroDisasterActor> UAeroDisasterSubsystem::ResolveActorClass(EAeroD
 		return AAeroLandslideActor::StaticClass();
 	case EAeroDisasterType::StructuralDamage:
 		return AAeroStructureActor::StaticClass();
+	case EAeroDisasterType::Earthquake:
+		return Settings->EarthquakeActorClass.IsNull() ? AAeroEarthquakeActor::StaticClass() : Settings->EarthquakeActorClass.LoadSynchronous();
 	default:
 		return nullptr;
 	}

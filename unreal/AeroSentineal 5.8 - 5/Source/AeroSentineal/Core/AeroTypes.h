@@ -34,7 +34,8 @@ enum class EAeroDisasterType : uint8
 	Flood				UMETA(DisplayName = "Flood"),
 	ForestFire			UMETA(DisplayName = "Forest Fire"),
 	Landslide			UMETA(DisplayName = "Landslide"),
-	StructuralDamage	UMETA(DisplayName = "Structural Damage")
+	StructuralDamage	UMETA(DisplayName = "Structural Damage"),
+	Earthquake			UMETA(DisplayName = "Earthquake")
 };
 
 /** Life-cycle phase of a single disaster instance. Progression is driven by the sim clock. */
@@ -279,6 +280,16 @@ struct FAeroGroundTruth
 	/** Radiant load from a fire at the observation point, 0..1. Zero for every non-fire instance. */
 	UPROPERTY(BlueprintReadOnly, Category = "Aero|Disaster")
 	float FireIntensity = 0.0f;
+
+	/**
+	 * Normalised ground shaking at the observation point, 0..1. Zero for every non-earthquake instance.
+	 *
+	 * A quake's footprint is its shaking reach, not its visible rupture: the rupture is a few hundred
+	 * metres of broken ground, while the shaking that a seismometer measures reaches several times
+	 * further. Truth therefore exists wherever SeismicIntensity is non-zero.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Aero|Disaster")
+	float SeismicIntensity = 0.0f;
 };
 
 /**
@@ -394,6 +405,8 @@ namespace AeroDisasterNames
 			return TEXT("Landslide");
 		case EAeroDisasterType::StructuralDamage:
 			return TEXT("StructuralDamage");
+			case EAeroDisasterType::Earthquake:
+				return TEXT("Earthquake");
 		case EAeroDisasterType::None:
 		default:
 			return TEXT("None");
