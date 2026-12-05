@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import secrets
 from typing import Any
 
 from aerosentinel_schemas import (
@@ -17,6 +18,7 @@ from aerosentinel_schemas import (
 )
 from aerosentinel_schemas.experiments import MissionPlan
 from fastapi import FastAPI, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
+from fastapi.responses import JSONResponse
 
 from aerosentinel.api.experiments import ExperimentService, install_experiments
 from aerosentinel.api.monitoring import (
@@ -38,6 +40,13 @@ from aerosentinel.storage.repository import PostgresRepository, Repository, SQLi
 
 MAX_IMAGE_SIZE_BYTES = 10 * 1024 * 1024
 ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
+
+API_KEY_HEADER = "x-api-key"
+OPEN_PATHS = {"/health", "/docs", "/redoc", "/openapi.json"}
+
+
+def _key_matches(expected: str, supplied: str | None) -> bool:
+    return supplied is not None and secrets.compare_digest(supplied.encode(), expected.encode())
 
 
 class AlertStream:
@@ -94,6 +103,16 @@ def create_app(repo: Repository | None = None) -> FastAPI:
         app.state.processor = ObservationProcessor(repository)
     else:
         raise ValueError("AEROSENTINEL_INGEST_DETECTOR must be threshold or yolo")
+
+    api_key = os.getenv("AEROSENTINEL_API_KEY")
+    if api_key:
+        @app.middleware("http")
+        async def require_api_key(request: Request, call_next):
+            if request.method == "OPTIONS" or request.url.path in OPEN_PATHS:
+                return await call_next(request)
+            if not _key_matches(api_key, request.headers.get(API_KEY_HEADER)):
+                return JSONResponse({"detail": "Invalid or missing API key"}, status_code=401)
+            return await call_next(request)
 
     @app.get("/health")
     def health() -> dict[str, str]:
@@ -275,6 +294,13 @@ def create_app(repo: Repository | None = None) -> FastAPI:
         websocket: WebSocket,
         region_id: str | None = None,
     ) -> None:
+        if api_key and not _key_matches(
+            api_key,
+            websocket.headers.get(API_KEY_HEADER) or websocket.query_params.get("api_key"),
+        ):
+            await websocket.close(code=1008)
+            return
+
         await app.state.alert_stream.connect(websocket, region_id)
         try:
             while True:
