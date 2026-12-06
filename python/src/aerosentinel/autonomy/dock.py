@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 
 from aerosentinel.autonomy.mock_drone import MockDrone
+from aerosentinel_schemas import DroneMode
 
 
 @dataclass
@@ -19,12 +20,31 @@ class DockSimulator:
             raise ValueError("ready_pct must be between 0 and 100")
 
     def is_ready(self, battery_pct: float) -> bool:
+        if not 0 <= battery_pct <= 100:
+            raise ValueError("Battery percentage must be between 0 and 100")
         return battery_pct >= self.ready_pct
 
+    def is_docked(self, drone: MockDrone) -> bool:
+        return drone.get_state().mode == DroneMode.DOCKED
+
     def recharge(self, drone: MockDrone) -> timedelta:
-        """Charge the mock drone to full; advances the sim clock. Returns time spent."""
-        need = 100.0 - drone.battery_level()
+        """Charge the drone to 100% only when docked."""
+        if not self.is_docked(drone):
+            raise RuntimeError("Drone must be docked before charging")
+
+        battery = drone.battery_level()
+
+        if not 0 <= battery <= 100:
+            raise ValueError("Invalid battery percentage")
+
+        need = 100.0 - battery
+
+        if need == 0:
+            return timedelta(0)
+
         dt = timedelta(minutes=need / self.charge_pct_per_min)
         drone.clock.advance(dt)
         drone._charge(need)
+
         return dt
+
