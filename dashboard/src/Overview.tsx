@@ -6,6 +6,7 @@ import {
   TileLayer,
   Tooltip,
 } from "react-leaflet";
+import { alertsWebSocketUrl, withApiKeyHeaders } from "./apiAuth";
 
 type Alert = {
   id: string;
@@ -83,7 +84,8 @@ const API = "/api";
 const REFRESH_INTERVAL_MS = 15_000;
 
 async function getJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, init);
+  const headers = withApiKeyHeaders(init?.headers);
+  const response = await fetch(url, headers ? { ...init, headers } : init);
   if (!response.ok) {
     let detail = `${response.status} ${response.statusText}`;
     try {
@@ -393,7 +395,7 @@ export default function Overview() {
     setStreamState("connecting");
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
     const socket = new WebSocket(
-      `${protocol}//${window.location.host}${API}/ws/alerts?region_id=${encodeURIComponent(regionId)}`,
+      alertsWebSocketUrl(`${protocol}//${window.location.host}`, API, regionId),
     );
     socket.onopen = () => setStreamState("live");
     socket.onmessage = (event: MessageEvent<string>) => {

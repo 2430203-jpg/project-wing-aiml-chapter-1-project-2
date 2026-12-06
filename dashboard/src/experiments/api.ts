@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { withApiKeyHeaders } from "../apiAuth";
 
 export const API = "/api/experiments";
 export type Point = { lat: number; lon: number; alt_m: number };
@@ -111,7 +112,8 @@ export class ApiError extends Error {
 }
 
 export async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  const response = await fetch(`${API}${path}`, options);
+  const headers = withApiKeyHeaders(options?.headers);
+  const response = await fetch(`${API}${path}`, headers ? { ...options, headers } : options);
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
     if (Array.isArray(body.detail)) {
