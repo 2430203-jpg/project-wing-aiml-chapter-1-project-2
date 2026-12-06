@@ -6,7 +6,7 @@ from enum import StrEnum
 from typing import Annotated
 from uuid import uuid4
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 SCHEMA_VERSION = "0.2.0"
 
@@ -40,7 +40,7 @@ class GeoPoint(Contract):
     """WGS84 position. alt_m is metres above ground level (AGL) unless stated."""
     lat: float = Field(ge=-90, le=90)
     lon: float = Field(ge=-180, le=180)
-    alt_m: float = 0.0
+    alt_m: float = Field(default=0.0, allow_inf_nan=False)
 
 
 class BoundingBox(Contract):
@@ -48,6 +48,14 @@ class BoundingBox(Contract):
     west: float = Field(ge=-180, le=180)
     north: float = Field(ge=-90, le=90)
     east: float = Field(ge=-180, le=180)
+
+    @model_validator(mode="after")
+    def verify_order(self) -> BoundingBox:
+        if self.south >= self.north:
+            raise ValueError("BoundingBox south must be less than north")
+        if self.west >= self.east:
+            raise ValueError("BoundingBox west must be less than east")
+        return self
 
 
 class HazardType(StrEnum):

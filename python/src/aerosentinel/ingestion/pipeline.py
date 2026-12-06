@@ -18,13 +18,20 @@ class IngestReport:
 
 
 def ingest_observations(raw: list[Any], repo: Repository) -> IngestReport:
-    """Validate each row independently and persist only the valid observations."""
+    """Validate rows independently and persist valid observations only."""
     report, good = IngestReport(), []
     for i, row in enumerate(raw):
         try:
             good.append(Observation.model_validate(row))
-        except ValidationError as e:
-            report.rejected.append({"index": i, "reason": e.errors()[0]["msg"]})
+        except ValidationError as exc:
+            errors = exc.errors()
+            reason = "; ".join(
+                f"{'.'.join(str(part) for part in error['loc']) or 'observation'}: "
+                f"{error['msg']}"
+                for error in errors
+            )
+            report.rejected.append({"index": i, "reason": reason})
+
     repo.add_observations(good)
     report.accepted = len(good)
     report.observations = good
