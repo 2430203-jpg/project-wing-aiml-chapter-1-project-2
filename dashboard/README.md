@@ -10,6 +10,9 @@ Start the API as described in the [project setup](../README.md). In a
 terminal in `dashboard`, run `npm ci` and `npm run dev`. Open
 `http://localhost:5173`. Vite proxies `/api` to the API on
 `127.0.0.1:8000`. OpenStreetMap basemap tiles require internet access.
+If `AEROSENTINEL_API_KEY` is enabled on the API, set `VITE_API_KEY` in
+`dashboard/.env` (or `aerosentinel_api_key` in browser `localStorage`) so REST
+and WebSocket calls include the API key automatically.
 
 ## Compare landslide risk
 
