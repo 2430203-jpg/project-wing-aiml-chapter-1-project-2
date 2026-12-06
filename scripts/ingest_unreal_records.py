@@ -38,11 +38,24 @@ def _record_entries(directory: Path, prefix: str = "") -> Iterator[tuple[str, os
                 yield relative, entry
 
 
-def _send_observation(api_url: str, observation: dict[str, Any], timeout: float) -> None:
+def _request_headers(content_type: str, api_key: str | None = None) -> dict[str, str]:
+    headers = {"Content-Type": content_type}
+    if api_key:
+        headers["X-API-Key"] = api_key
+    return headers
+
+
+def _send_observation(
+    api_url: str,
+    observation: dict[str, Any],
+    timeout: float,
+    *,
+    api_key: str | None = None,
+) -> None:
     request = Request(
         f"{api_url.rstrip('/')}/observations",
         data=json.dumps([observation]).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
+        headers=_request_headers("application/json", api_key),
         method="POST",
     )
     with urlopen(request, timeout=timeout) as response:
@@ -57,11 +70,13 @@ def _send_image(
     content: bytes,
     content_type: str,
     timeout: float,
+    *,
+    api_key: str | None = None,
 ) -> str:
     request = Request(
         f"{api_url.rstrip('/')}/media/{image_key}",
         data=content,
-        headers={"Content-Type": content_type},
+        headers=_request_headers(content_type, api_key),
         method="PUT",
     )
     with urlopen(request, timeout=timeout) as response:
@@ -134,6 +149,7 @@ def ingest_once(
     state_path: Path,
     timeout: float = 10.0,
     known_files: FileSignatures | None = None,
+    api_key: str | None = None,
 ) -> tuple[int, int]:
     root = data_root.resolve()
     if not root.is_dir():
@@ -166,6 +182,7 @@ def ingest_once(
         if not isinstance(record, dict):
             raise ValueError(f"{path}: sensor record must be a JSON object")
         observation = observation_from_record(record, path, region_id=region_id)
+        auth_kwargs = {"api_key": api_key} if api_key else {}
         image_path = frame_path(record, path)
         if image_path is not None:
             if not image_path.is_file():
@@ -184,8 +201,9 @@ def ingest_once(
                 image_path.read_bytes(),
                 content_type,
                 timeout,
+                **auth_kwargs,
             )
-        _send_observation(api_url, observation, timeout)
+        _send_observation(api_url, observation, timeout, **auth_kwargs)
         state[relative] = digest
         _save_state(state_path, state)
         if known_files is not None:
@@ -205,6 +223,11 @@ def main() -> None:
         help="Unreal Simulation/Datasets directory (or UNREAL_DATASET_ROOT)",
     )
     parser.add_argument("--api-url", default="http://127.0.0.1:8000")
+    parser.add_argument(
+        "--api-key",
+        default=os.getenv("AEROSENTINEL_API_KEY"),
+        help="Optional X-API-Key header value (or AEROSENTINEL_API_KEY)",
+    )
     parser.add_argument("--region-id", default="region-001")
     parser.add_argument("--state-file", type=Path)
     parser.add_argument("--poll-seconds", type=float, default=2.0)
@@ -231,6 +254,7 @@ def main() -> None:
                         state_path=state_path,
                         timeout=args.timeout,
                         known_files=known_files if args.watch else None,
+                        api_key=args.api_key,
                     )
                     print(f"Forwarded {processed} record(s); waiting on {deferred} incomplete record(s).")
                 except (URLError, ConnectionError, TimeoutError) as exc:

@@ -21,3 +21,4 @@ jobs:
           cache-dependency-path: dashboard/package-lock.json
       - run: npm ci --prefix dashboard
       - run: npm --prefix dashboard run build
+      - run: node --experimental-strip-types --test dashboard/tests/*.test.mjs

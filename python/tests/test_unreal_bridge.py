@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 import pytest
+
 from scripts.ingest_unreal_records import ingest_once, observation_from_record
 
 
@@ -144,3 +145,40 @@ def test_second_watcher_cannot_claim_same_checkpoint(tmp_path):
             pytest.fail("second watcher acquired the checkpoint")
     with bridge._claim_checkpoint(checkpoint):
         assert not checkpoint.exists()
+
+
+def test_ingest_requests_include_optional_api_key_header(monkeypatch):
+    from scripts import ingest_unreal_records as bridge
+
+    seen_headers: list[dict[str, str]] = []
+
+    class FakeResponse:
+        def __init__(self, payload: dict) -> None:
+            self._payload = json.dumps(payload).encode("utf-8")
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def read(self) -> bytes:
+            return self._payload
+
+    def fake_urlopen(request, timeout=10.0):
+        seen_headers.append({k.lower(): v for k, v in request.header_items()})
+        if request.full_url.endswith("/observations"):
+            return FakeResponse({"accepted": 1, "rejected": []})
+        return FakeResponse({"image_uri": "/media/frame.png"})
+
+    monkeypatch.setattr(bridge, "urlopen", fake_urlopen)
+
+    bridge._send_image("http://localhost:8000", "frame.png", b"png", "image/png", 5.0)
+    bridge._send_observation("http://localhost:8000", {"id": "obs-1"}, 5.0)
+    assert "x-api-key" not in seen_headers[0]
+    assert "x-api-key" not in seen_headers[1]
+
+    bridge._send_image("http://localhost:8000", "frame.png", b"png", "image/png", 5.0, api_key="secret")
+    bridge._send_observation("http://localhost:8000", {"id": "obs-1"}, 5.0, api_key="secret")
+    assert seen_headers[2]["x-api-key"] == "secret"
+    assert seen_headers[3]["x-api-key"] == "secret"

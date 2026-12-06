@@ -5,13 +5,13 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from aerosentinel_schemas import DroneInterface, GeoPoint, Observation, Route, SensorType, VerifiedAnomaly , new_id
+from aerosentinel_schemas import DroneInterface, GeoPoint, Observation, Route, SensorType, VerifiedAnomaly, new_id
 
 from aerosentinel.autonomy.clock import Clock
 from aerosentinel.autonomy.dock import DockSimulator
+from aerosentinel.autonomy.investigation import InvestigationController, Verifier
 from aerosentinel.autonomy.mock_drone import MockDrone
 from aerosentinel.autonomy.planner import fits_battery, plan_patrol
-from aerosentinel.autonomy.investigation import InvestigationController, Verifier
 from aerosentinel.geosim.world import GridZones
 from aerosentinel.perception.detection import Detector
 
