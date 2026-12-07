@@ -31,6 +31,7 @@ from aerosentinel.api.monitoring import (
     monitoring_regions,
 )
 from aerosentinel.ingestion.pipeline import ingest_observations
+from aerosentinel.intelligence.image_anomaly import ImageAnomalyDetector
 from aerosentinel.intelligence.mission_models import MissionModels, StoredImageDetector
 from aerosentinel.intelligence.processor import ObservationProcessor
 from aerosentinel.intelligence.trend import detect_zone_anomalies
@@ -94,10 +95,29 @@ def create_app(repo: Repository | None = None) -> FastAPI:
     app.state.alert_stream = AlertStream()
     app.state.image_store = images
     ingest_detector = os.getenv("AEROSENTINEL_INGEST_DETECTOR", "threshold")
+    # Configure optional D3 statistical anomaly detection
+    d3_enabled = os.getenv("AEROSENTINEL_D3_ENABLED", "false").lower()
+
+    if d3_enabled not in {"true", "false"}:
+        raise ValueError("AEROSENTINEL_D3_ENABLED must be true or false")
+
+    anomaly_detector = None
+
+    if d3_enabled == "true":
+
+        if ingest_detector != "yolo":
+            raise ValueError("D3 requires YOLO image detection")
+
+        model_dir = os.getenv(
+            "AEROSENTINEL_D3_MODEL_DIR",
+            "models/D3"
+        )
+
+        anomaly_detector = ImageAnomalyDetector(model_dir)
     if ingest_detector == "yolo":
         models = MissionModels(MissionPlan(detector="yolo"), has_images=True)
         app.state.processor = ObservationProcessor(
-            repository, detector=StoredImageDetector(models.detector, app.state.image_store),
+            repository, detector=StoredImageDetector(models.detector, app.state.image_store), images=app.state.image_store,anomaly_detector=anomaly_detector
         )
     elif ingest_detector == "threshold":
         app.state.processor = ObservationProcessor(repository)
@@ -244,7 +264,85 @@ def create_app(repo: Repository | None = None) -> FastAPI:
             event for event in detect_zone_anomalies(history)
             if zone_id is None or event.zone_id == zone_id
         ]
+    # Retrieve D3 statistical image anomaly results
+    @app.get("/regions/{region_id}/image-anomalies")
+    def image_anomalies(
+        region_id: str,
+        zone_id: str | None = None,
+        patrol_id: str | None = None,
+        hazard: HazardType | None = None,
+        model_version: str | None = None,
+        anomalies_only: bool = False,
+        limit: int = Query(default=100, ge=1, le=1000),
+    ) -> list[dict[str, Any]]:
 
+        require_region(region_id)
+
+        return app.state.processor.anomaly_history.get_records(
+            region_id=region_id,
+            zone_id=zone_id,
+            patrol_id=patrol_id,
+            hazard=hazard.value if hazard is not None else None,
+            model_version=model_version,
+            anomalies_only=anomalies_only,
+            limit=limit
+        )
+    # Retrieve D3 temporal image analysis
+    @app.get("/regions/{region_id}/image-temporal")
+    def image_temporal(
+        region_id: str,
+        zone_id: str,
+        patrol_id: str,
+        hazard: HazardType,
+        model_version: str | None = None,
+        max_distance_m: float = Query(default=5.0, ge=0, le=100),
+        max_altitude_difference_m: float = Query(default=2.0, ge=0, le=50),
+    ) -> dict[str, Any]:
+
+        require_region(region_id)
+
+        if zone_id not in repository.zones(region_id):
+            raise HTTPException(
+                status_code=404,
+                detail="Zone not found in region"
+            )
+
+        processor = app.state.processor
+
+        if hazard.value not in {
+            "fire",
+            "smoke",
+            "landslide",
+            "structural_crack"
+        }:
+
+            raise HTTPException(
+                status_code=400,
+                detail="Unsupported image hazard"
+            )
+
+        if model_version is None:
+
+            model_version = processor.detector.version
+
+        try:
+
+            return processor.analyse_temporal_history(
+                region_id=region_id,
+                zone_id=zone_id,
+                patrol_id=patrol_id,
+                hazard=hazard.value,
+                model_version=model_version,
+                max_distance_m=max_distance_m,
+                max_altitude_difference_m=max_altitude_difference_m
+            )
+
+        except ValueError as exc:
+
+            raise HTTPException(
+                status_code=422,
+                detail=str(exc)
+            ) from exc
     @app.post("/observations")
     async def ingest(rows: list[Any]) -> dict[str, Any]:
         report = ingest_observations(rows, repository)
