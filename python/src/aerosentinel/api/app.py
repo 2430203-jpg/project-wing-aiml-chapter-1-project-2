@@ -19,8 +19,7 @@ from aerosentinel_schemas import (
 from aerosentinel_schemas.experiments import MissionPlan
 from fastapi import FastAPI, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
-from aerosentinel.intelligence.image_anomaly import ImageAnomalyDetector
-from aerosentinel.intelligence.mission_models import MissionModels, StoredImageDetector
+
 from aerosentinel.api.experiments import ExperimentService, install_experiments
 from aerosentinel.api.monitoring import (
     VALLEY_REGION,
@@ -32,6 +31,7 @@ from aerosentinel.api.monitoring import (
     monitoring_regions,
 )
 from aerosentinel.ingestion.pipeline import ingest_observations
+from aerosentinel.intelligence.image_anomaly import ImageAnomalyDetector
 from aerosentinel.intelligence.mission_models import MissionModels, StoredImageDetector
 from aerosentinel.intelligence.processor import ObservationProcessor
 from aerosentinel.intelligence.trend import detect_zone_anomalies

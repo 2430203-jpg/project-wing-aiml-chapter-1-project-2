@@ -1,25 +1,26 @@
 """Connect validated observations to detection, baseline risk, and alerts."""
 from __future__ import annotations
-from aerosentinel.intelligence.anomaly_history import AnomalyHistory
+
 import math
 from collections.abc import Iterable
 
-from aerosentinel_schemas import Alert,GeoPoint, Observation, RiskScore
-from aerosentinel.intelligence.alerts import AlertEngine
-from aerosentinel.intelligence.image_anomaly import ImageAnomalyDetector
-from aerosentinel.intelligence.risk import DEFAULT_SOIL_MOISTURE, BaselineRiskModel
-from aerosentinel.perception.detection import Detector, ThresholdDetector
-from aerosentinel.storage.repository import Repository
-from aerosentinel.intelligence.image_temporal import ImageTemporalDetector
+from aerosentinel_schemas import Alert, GeoPoint, Observation, RiskScore
 from aerosentinel_schemas.geo import haversine_m
 
+from aerosentinel.intelligence.alerts import AlertEngine
+from aerosentinel.intelligence.anomaly_history import AnomalyHistory
+from aerosentinel.intelligence.image_anomaly import ImageAnomalyDetector
+from aerosentinel.intelligence.image_temporal import ImageTemporalDetector
+from aerosentinel.intelligence.risk import DEFAULT_SOIL_MOISTURE, BaselineRiskModel
+from aerosentinel.perception.detection import Detector, ThresholdDetector
 from aerosentinel.perception.measurement import (
-    measure,
     load_observation_image,
+    measure,
     measure_image_hazards,
 )
 from aerosentinel.perception.measurement_history import MeasurementHistory
 from aerosentinel.storage.image_store import ImageStore
+from aerosentinel.storage.repository import Repository
 
 _WATER_KEYS = ("water_depth_m", "water_level_m")
 _SOIL_KEYS = ("soil_moisture_fraction", "soil_moisture")

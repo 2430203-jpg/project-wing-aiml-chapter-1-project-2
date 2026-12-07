@@ -1,7 +1,8 @@
 """D3 statistical anomaly detection using D2 image measurements."""
 import hashlib
-from pathlib import Path
 import math
+from pathlib import Path
+
 
 class ImageAnomalyDetector:
 
