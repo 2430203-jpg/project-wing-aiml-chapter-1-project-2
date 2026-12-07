@@ -50,3 +50,6 @@ unity/**/[Uu]ser[Ss]ettings/
 unity/**/*.csproj
 unity/**/*.sln
 captures/
+
+# D3 trained anomaly detection models
+/models/D3/*.joblib

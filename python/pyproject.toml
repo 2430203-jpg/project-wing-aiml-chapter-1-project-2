@@ -18,7 +18,7 @@ dependencies = [
 [project.optional-dependencies]
 # Heavy ML deps are opt-in so CI for non-ML modules stays fast.
 ml = ["torch>=2.2", "ultralytics>=8.2", "opencv-python>=4.9", "scikit-learn>=1.4",
-      "xgboost>=2.0", "pandas>=2.2", "pyarrow>=15"]
+      "xgboost>=2.0", "pandas>=2.2", "pyarrow>=15",  "scipy>=1.11", "joblib>=1.3"]
 object-store = ["minio>=7.2,<8"]
 dev = ["pytest>=8", "httpx>=0.27", "ruff>=0.4", "mypy>=1.10"]
 rl = ["gymnasium>=1.0,<1.3", "stable-baselines3>=2.7,<3", "torch>=2.2"]

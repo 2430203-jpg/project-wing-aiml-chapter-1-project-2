@@ -39,10 +39,31 @@ class StoredImageDetector:
 
     def __init__(self, detector: YoloDetector, images: ImageStore) -> None:
         self.detector, self.images = detector, images
+    def supports_observation(self, observation: Observation) -> bool:
+        uri = observation.image_uri
+
+        return (
+            observation.sensor == "rgb"
+            and uri is not None
+            and uri.startswith("/media/")
+        )
+
+    # Retrieve hazards supported by the loaded YOLO model
+    @property
+    def supported_hazards(self):
+        return {
+            self.detector.CLASS_TO_HAZARD[name].value
+            for name in self.detector.model.names.values()
+            if name in self.detector.CLASS_TO_HAZARD
+        }
+    # Retrieve the current detection model version
+    @property
+    def version(self):
+        return self.detector.version
 
     def detect(self, observation: Observation) -> list[Detection]:
-        uri = observation.image_uri
-        if observation.sensor != "rgb" or not uri or not uri.startswith("/media/"):
+        uri=observation.image_uri
+        if uri is None or not self.supports_observation(observation):
             return []
         key = uri.removeprefix("/media/")
         content, _ = self.images.get(key)
@@ -128,7 +149,11 @@ class MissionModels:
                 self.detector_identity = ModelIdentity(
                     identifier="yolo", version=self.detector.version,
                     configuration={"file": path.name, "sha256": digest, "confidence": self.detector.conf},
-                    required_inputs=["rgb image"], supported_hazards=list(self.detector.CLASS_TO_HAZARD.values()),
+                    required_inputs=["rgb image"], supported_hazards=sorted({
+                        self.detector.CLASS_TO_HAZARD[name].value
+                        for name in self.detector.model.names.values()
+                        if name in self.detector.CLASS_TO_HAZARD
+                    }),
                 )
             if plan.risk_model == "lstm":
                 self.temporal = TemporalInference(checkpoint("AEROSENTINEL_LSTM_CHECKPOINT"))
