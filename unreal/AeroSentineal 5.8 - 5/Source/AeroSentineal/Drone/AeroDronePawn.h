@@ -395,8 +395,8 @@ public:
 	float PenaltyPerWh = 0.02f;
 
 	/** Episode length ceiling in simulation seconds. Hitting it truncates the episode, it does not fail it. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aero|RL")
-	float MaxEpisodeSimSeconds = 900.0f;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Aero|RL")
+	float MaxEpisodeSimSeconds = 60.0f;
 
 	/** Start a new scenario, from the next seed, at every episode boundary. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aero|RL")

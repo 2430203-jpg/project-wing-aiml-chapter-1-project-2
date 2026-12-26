@@ -18,7 +18,7 @@ AAeroDockingStation::AAeroDockingStation()
 	// returns to it, and the mission never runs without it. Spatially loaded, its World Partition
 	// cell only streams in when the viewport happens to look at it, so the pad is missing from the
 	// world the drone is flying over.
-	bIsSpatiallyLoaded = false;
+	SetIsSpatiallyLoaded(false);
 
 	Pad = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Pad"));
 	SetRootComponent(Pad);

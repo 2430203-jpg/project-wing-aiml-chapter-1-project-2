@@ -175,6 +175,9 @@ def test_training_defaults_use_correct_unreal_project_and_held_out_seed():
     assert args.eval_seed == 10_000
     assert args.gamma == 0.99
     assert args.orthogonal_init is False
+    assert args.batch_size == 256
+    assert args.bridge_poll_interval == 0.005
+    assert args.device == "cpu"
     assert args.rollout_steps % args.batch_size == 0
 
 

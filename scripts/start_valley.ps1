@@ -4,13 +4,13 @@ Runs the local dashboard-controlled L_AeroValley world on Windows.
 .DESCRIPTION
 Flight reduces lighting, shadows and viewport resolution for integrated GPUs.
 Balanced keeps more lighting detail. Project uses your usual video settings.
-Both Offscreen and visible launches save sensors in Saved/DarjeelingLab and
-publish their mission bridge for the API.
+Training runs a standalone null-RHI simulation with camera-frame capture disabled.
+All profiles save sensor data in Saved/DarjeelingLab and publish their mission bridge.
 #>
 [CmdletBinding()]
 param(
     [string]$Engine = "$env:ProgramFiles\Epic Games\UE_5.8",
-    [ValidateSet('Flight','Balanced','Project')][string]$Profile = 'Flight',
+    [ValidateSet('Flight','Balanced','Project','Training')][string]$Profile = 'Flight',
     [switch]$InEditor,
     [switch]$Offscreen,
     [switch]$NoCameraFrames,
@@ -21,6 +21,9 @@ $project = (Resolve-Path (Join-Path $PSScriptRoot '../unreal/AeroSentineal 5.8 -
 $projectDirectory = Split-Path $project
 if ($InEditor -and ($Offscreen -or $ProfileFrames)) {
     throw 'Offscreen and ProfileFrames require a standalone game.'
+}
+if ($Profile -eq 'Training' -and $InEditor) {
+    throw 'Training is a standalone profile; do not combine it with -InEditor.'
 }
 $executable = if ($InEditor) { 'UnrealEditor.exe' } else { 'UnrealEditor-Cmd.exe' }
 $editor = Join-Path $Engine "Engine/Binaries/Win64/$executable"
@@ -40,9 +43,15 @@ if ($Profile -eq 'Flight') {
 } elseif ($Profile -eq 'Balanced') {
     $commands += 'sg.GlobalIlluminationQuality 1','sg.ReflectionQuality 1','sg.ShadowQuality 1','r.ScreenPercentage 75'
     if ($InEditor) { $commands += 'r.Editor.Viewport.OverridePIEScreenPercentage 0' }
+} elseif ($Profile -eq 'Training') {
+    $commands += 'sg.GlobalIlluminationQuality 0','sg.ReflectionQuality 0','sg.ShadowQuality 0',
+        'sg.PostProcessQuality 0','sg.EffectsQuality 0','sg.FoliageQuality 0',
+        'r.RayTracing.Enable 0','r.VolumetricCloud 0','t.MaxFPS 0','aero.CameraFrames 0'
+    $options += '-NoVSync'
+    if (!$Offscreen) { $options += '-nullrhi' }
 }
 if (!$InEditor) { $commands += 't.IdleWhenNotForeground 0' }
-if ($NoCameraFrames) { $commands += 'aero.CameraFrames 0' }
+if ($NoCameraFrames -and $Profile -ne 'Training') { $commands += 'aero.CameraFrames 0' }
 if ($ProfileFrames) {
     # Hold the dock view and weather while comparing profiles on the same GPU.
     $profileDirectory = Join-Path $projectDirectory "Saved/GraphicsProfile/$Profile"

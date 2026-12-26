@@ -304,7 +304,7 @@ def _evaluate(
     episodes: int,
     seed: int,
     bridge_timeout_seconds: float,
-    bridge_poll_interval_seconds: float = 0.02,
+    bridge_poll_interval_seconds: float = 0.005,
 ) -> dict[str, Any]:
     if episodes <= 0:
         raise ValueError("episodes must be positive")
@@ -363,7 +363,7 @@ def _evaluate_random(
     episodes: int,
     seed: int,
     bridge_timeout_seconds: float,
-    bridge_poll_interval_seconds: float = 0.02,
+    bridge_poll_interval_seconds: float = 0.005,
 ) -> dict[str, Any]:
     import numpy as np
 
@@ -818,7 +818,7 @@ def _parser() -> argparse.ArgumentParser:
     train.add_argument("--seed", type=_nonnegative_int, default=42)
     train.add_argument("--eval-seed", type=_nonnegative_int, default=10_000)
     train.add_argument("--rollout-steps", type=_positive_int, default=2048)
-    train.add_argument("--batch-size", type=_positive_int, default=64)
+    train.add_argument("--batch-size", type=_positive_int, default=256)
     train.add_argument("--epochs", type=_positive_int, default=10)
     train.add_argument("--checkpoint-every", type=_positive_int, default=100_000)
     train.add_argument("--learning-rate", type=_positive_float, default=3e-4)
@@ -834,8 +834,8 @@ def _parser() -> argparse.ArgumentParser:
     train.add_argument("--log-interval", type=_positive_int, default=10)
     train.add_argument("--tensorboard-log", type=Path)
     train.add_argument("--bridge-timeout", type=_positive_float, default=5.0)
-    train.add_argument("--bridge-poll-interval", type=_positive_float, default=0.02)
-    train.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")
+    train.add_argument("--bridge-poll-interval", type=_positive_float, default=0.005)
+    train.add_argument("--device", choices=("auto", "cpu", "cuda"), default="cpu")
     train.set_defaults(handler=_train)
 
     evaluate = commands.add_parser("evaluate", help="evaluate an existing PyTorch checkpoint")
@@ -848,8 +848,8 @@ def _parser() -> argparse.ArgumentParser:
     evaluate.add_argument("--episodes", type=_positive_int, default=20)
     evaluate.add_argument("--seed", type=_nonnegative_int, default=10_000)
     evaluate.add_argument("--bridge-timeout", type=_positive_float, default=5.0)
-    evaluate.add_argument("--bridge-poll-interval", type=_positive_float, default=0.02)
-    evaluate.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")
+    evaluate.add_argument("--bridge-poll-interval", type=_positive_float, default=0.005)
+    evaluate.add_argument("--device", choices=("auto", "cpu", "cuda"), default="cpu")
     evaluate.add_argument("--metrics", type=Path)
     evaluate.set_defaults(handler=_evaluate_saved)
     return parser

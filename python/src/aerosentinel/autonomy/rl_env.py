@@ -48,7 +48,7 @@ class UnrealDroneEnv(gym.Env[np.ndarray, np.ndarray]):
         bridge_directory: str | Path,
         *,
         bridge_timeout_seconds: float = 5.0,
-        bridge_poll_interval_seconds: float = 0.02,
+        bridge_poll_interval_seconds: float = 0.005,
         max_speed_cm_s: float = 3_000.0,
         max_yaw_rate_deg_s: float = 120.0,
     ) -> None:

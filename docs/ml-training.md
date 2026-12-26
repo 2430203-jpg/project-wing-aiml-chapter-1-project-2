@@ -74,8 +74,18 @@ treating a trained policy as validated.
 Install the optional RL dependencies from the repository root (Python 3.11+):
 
 ```powershell
-.\.venv\Scripts\python.exe -m pip install -e packages/schemas -e "python[rl]"
+$venv = Join-Path (Resolve-Path '.').Path '.venv'
+$env:PIP_CACHE_DIR = Join-Path $venv 'pip-cache'
+$env:TEMP = Join-Path $venv 'tmp'
+$env:TMP = $env:TEMP
+New-Item -ItemType Directory -Force $env:PIP_CACHE_DIR, $env:TEMP | Out-Null
+& (Join-Path $venv 'Scripts\python.exe') -m pip install `
+  --cache-dir $env:PIP_CACHE_DIR `
+  -e .\packages\schemas -e ".\python[rl]"
 ```
+
+The virtual environment, pip download cache, and temporary install files are all placed beneath
+the repository's `.venv` directory. When the repository is on D:, these files stay on D: as well.
 
 Run the bridge, environment, trainer and seed-audit tests without launching Unreal:
 
@@ -86,28 +96,47 @@ Run the bridge, environment, trainer and seed-audit tests without launching Unre
   python\tests\test_unreal_rl_training.py -q
 ```
 
-Open `unreal/AeroSentineal 5.8 - 5/AeroSentineal.uproject` in Unreal Engine, let it compile the C++ module,
-and press **Play** in `L_AeroValley`. The agent bridge auto-starts in PIE and exchanges files under
-`unreal/AeroSentineal 5.8 - 5/Simulation/AgentBridge/`. Keep PIE and the AeroSentinel simulation clock
-unpaused while training. In another terminal from the repository root, start with a short smoke run:
+Open `unreal/AeroSentineal 5.8 - 5/AeroSentineal.uproject` in Unreal Engine and press **Play** in
+`L_AeroValley` for the interactive bridge check. For training, stop PIE and launch one standalone
+low-overhead simulation from the repository root:
+
+```powershell
+.\scripts\start_valley.ps1 -Profile Training
+```
+
+The `Training` profile uses `-nullrhi` by default, disables camera-frame writes and ray tracing,
+and removes the frame-rate cap. The 14-value policy observation contains position, velocity, yaw,
+altitude, battery, relative goal, measured temperature, and PM2.5; it does not contain camera
+pixels. The action duration remains 0.1 seconds and the runtime-enforced episode limit is 60 simulated
+seconds. If scalar observations fail under null RHI, use
+`.\scripts\start_valley.ps1 -Profile Training -Offscreen` to retain rendering without
+camera-frame writes, then verify resource use before training.
+
+Wait until `L_AeroValley` and the drone have loaded before starting Python; the launcher's initial
+profile/path messages appear before Unreal is ready to accept the first reset. In
+`Saved/Logs/AeroSentineal.log`, wait for the drone's `docked at home` startup message. Run only one
+trainer against a bridge directory and output prefix at a time.
+
+In another terminal, with the standalone simulation running, start with a short smoke run:
 
 ```powershell
 .\.venv\Scripts\python.exe -m aerosentinel.autonomy.train_unreal_rl train `
   --output runs/unreal-pytorch-ppo-smoke/aerosentinel-unreal-ppo `
   --timesteps 1024 `
   --rollout-steps 256 `
-  --batch-size 64 `
+  --batch-size 256 `
   --epochs 10 `
   --checkpoint-every 512 `
   --eval-episodes 1 `
   --seed 42 `
   --eval-seed 10000 `
+  --bridge-poll-interval 0.005 `
   --device cpu
 ```
 
 The trainer implements PPO directly in PyTorch with a tanh-squashed Gaussian actor, value critic,
 generalized advantage estimation, and the clipped policy objective. It uses normalized
-four-component actions and a normalized 14-value observation, runs one live PIE instance, logs
+four-component actions and a normalized 14-value observation, runs one live Unreal instance, logs
 completed episodes, saves resumable `.pt` checkpoints, and evaluates the final model deterministically
 on the separate `--eval-seed` sequence. Increase
 `--timesteps` and evaluation episodes for experiments; tune PPO parameters only against validation
@@ -116,6 +145,10 @@ recorded in a `.monitor.csv`; the trainer rejects evaluation seeds that overlap 
 episodes. Install `tensorboard` before using `--tensorboard-log runs/unreal-ppo`. The metrics report
 includes training configuration, training/evaluation seeds, episode returns and lengths, and goal
 success rate. PyTorch checkpoints use the `.pt` extension. Evaluate one independently with:
+
+The trainer currently collects from one Unreal environment. Before adding parallel PPO collection,
+first verify that two standalone Unreal instances fit in memory when each has a distinct
+`AEROSENTINEL_UNREAL_BRIDGE_DIR`; this machine previously exhausted memory during a rendered launch.
 
 The trainer defaults to PyTorch's standard linear-layer initialization because orthogonal
 initialization triggered a native access violation with the installed Windows CPU PyTorch build.

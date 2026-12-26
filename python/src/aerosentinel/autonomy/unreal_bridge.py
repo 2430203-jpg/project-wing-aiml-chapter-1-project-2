@@ -61,7 +61,7 @@ class UnrealAgentBridge:
         bridge_directory: str | Path,
         *,
         timeout_seconds: float = 5.0,
-        poll_interval_seconds: float = 0.02,
+        poll_interval_seconds: float = 0.005,
         max_speed_cm_s: float = 3000.0,
         max_yaw_rate_deg_s: float = 120.0,
     ) -> None:

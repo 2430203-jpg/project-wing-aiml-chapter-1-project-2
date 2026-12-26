@@ -36,7 +36,7 @@ AAeroDronePawn::AAeroDronePawn()
 	// Left spatially loaded, World Partition streams its cell out mid-flight and takes the
 	// pawn with it: the player loses its view target (the HUD falls back to "NO AIRFRAME",
 	// the chase camera freezes on a stale rotation) and the mission stops dead.
-	bIsSpatiallyLoaded = false;
+	SetIsSpatiallyLoaded(false);
 
 	Body = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Body"));
 	SetRootComponent(Body);
@@ -109,6 +109,9 @@ AAeroDronePawn::AAeroDronePawn()
 void AAeroDronePawn::BeginPlay()
 {
 	Super::BeginPlay();
+
+	// Keep the PPO episode length consistent even when a Blueprint has a saved override.
+	MaxEpisodeSimSeconds = 60.0f;
 
 	if (UAeroSimClockSubsystem* Clock = GetWorld()->GetSubsystem<UAeroSimClockSubsystem>())
 	{

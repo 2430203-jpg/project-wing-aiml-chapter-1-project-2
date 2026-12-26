@@ -185,16 +185,24 @@ Work through these gates in order:
 1. **Get a clean Unreal 5.8 build and launch.** Resolve the compile errors, close any Editor process holding the module DLL, and open `L_AeroValley` in PIE. Use a rendered run when checking camera output; a headless or `-nullrhi` run cannot validate image capture.
 2. **Verify the complete RL transition.** Confirm reset, action submission, simulation advancement, reward calculation, and the next observation all refer to the same session and step. Check that the drone moves and that observations contain the expected 14 policy values.
 3. **Verify fresh sensor data end to end.** Confirm RGB and thermal files are created and their references resolve; ingest fresh Unreal records and check the API, WebSocket proxy, and dashboard. Seismic contract and API support are implemented; confirm fresh Unreal Seismic records appear in the live data path as well.
-4. **Run only a short PPO smoke test.** With PIE and the bridge working, train to an isolated `runs/` output directory, reload the `.pt` checkpoint, then compare its held-out evaluation with the same-seed random baseline. Review the metrics before increasing the timestep or episode counts.
-5. **Validate deployment integrations separately.** PostgreSQL/PostGIS and MinIO service-level checks remain outstanding. They are not prerequisites for a local SQLite-based Unreal PPO smoke test.
+4. **Run only a short PPO smoke test.** After the rendered sensor check, start one standalone Unreal session with `.\scripts\start_valley.ps1 -Profile Training`; it uses null RHI because the 14-value policy input has no camera pixels. The runtime-enforced episode limit is 60 simulated seconds, actions remain 0.1 seconds, polling defaults to 0.005 seconds, and PPO defaults to CPU with a batch size of 256. Reload the resulting `.pt` checkpoint and compare held-out performance with the same-seed random baseline before increasing training time.
+5. **Validate parallelism separately.** Parallel PPO collection is not implemented. First test two Unreal instances with separate bridge directories and confirm they fit in available memory; only then add multi-environment collection.
+6. **Validate deployment integrations separately.** PostgreSQL/PostGIS and MinIO service-level checks remain outstanding. They are not prerequisites for a local SQLite-based Unreal PPO smoke test.
 
 Install the optional RL dependencies from the repository root:
 
 ```powershell
-.\.venv\Scripts\python.exe -m pip install -e .\packages\schemas -e ".\python[rl]"
+$venv = Join-Path (Resolve-Path '.').Path '.venv'
+$env:PIP_CACHE_DIR = Join-Path $venv 'pip-cache'
+$env:TEMP = Join-Path $venv 'tmp'
+$env:TMP = $env:TEMP
+New-Item -ItemType Directory -Force $env:PIP_CACHE_DIR, $env:TEMP | Out-Null
+& (Join-Path $venv 'Scripts\python.exe') -m pip install `
+  --cache-dir $env:PIP_CACHE_DIR `
+  -e .\packages\schemas -e ".\python[rl]"
 ```
 
-After gates 1–3 pass, the documented short-run command and full evaluation procedure are in [docs/ml-training.md](docs/ml-training.md). Training has **not** been run from this repository state. Physical hardware, real-flight validation, and ROS 2/PX4 integration are outside this simulation-only milestone.
+After gates 1–3 pass, the documented single-instance short-run command and full evaluation procedure are in [docs/ml-training.md](docs/ml-training.md). Training has **not** been run from this repository state. Physical hardware, real-flight validation, and ROS 2/PX4 integration are outside this simulation-only milestone.
 
 ## Repository map
 
