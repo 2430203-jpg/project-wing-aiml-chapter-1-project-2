@@ -1,4 +1,4 @@
-"""Exercise a connected L_AeroValley session through the same HTTP API used by the dashboard."""
+"""Exercise a connected L_Gangtok session through the same HTTP API used by the dashboard."""
 from __future__ import annotations
 
 import argparse
@@ -64,7 +64,7 @@ class ValleyCheck:
     def fly(self, *, require_frames: bool, speed: int = 2) -> dict:
         capabilities = self.call("/experiments/capabilities")["unreal"]
         require(capabilities.get("state") == "ready", f"Unreal bridge unavailable: {capabilities.get('reason')}")
-        require("L_AeroValley" in capabilities.get("level", ""), f"Expected L_AeroValley. Bridge: {capabilities}")
+        require("L_Gangtok" in capabilities.get("level", ""), f"Expected L_Gangtok. Bridge: {capabilities}")
         home = capabilities["home"]
         self.drone_id = capabilities.get("drone_id") or "DRN-001"
         lat, lon = home["lat"], home["lon"]
@@ -74,9 +74,9 @@ class ValleyCheck:
             return {"lat": lat + north * north_m, "lon": lon + east * east_m}
 
         scenario = self.call("/experiments/scenarios", {
-            "id": f"scenario-{self.run_id}", "name": f"L_AeroValley flight check {self.run_id}",
+            "id": f"scenario-{self.run_id}", "name": f"L_Gangtok flight check {self.run_id}",
             "description": "Synthetic native flood, water outage and operator investigation near the active dock.",
-            "seed": 42, "region_id": "aero-valley", "duration_s": 100, "speed_multiplier": speed,
+            "seed": 42, "region_id": "gangtok-hills", "duration_s": 100, "speed_multiplier": speed,
             "bounds": {"south": lat - 60*north_m, "north": lat + 60*north_m,
                        "west": lon - 60*east_m, "east": lon + 60*east_m},
             "hazards": [{"kind": "flood", "location": point(0, 0), "trigger_s": 1,

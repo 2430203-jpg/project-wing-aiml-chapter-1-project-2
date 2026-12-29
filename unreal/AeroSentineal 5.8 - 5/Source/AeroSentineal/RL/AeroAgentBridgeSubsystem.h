@@ -68,6 +68,11 @@ protected:
 	/** Poll for an action or complete the pending fixed-duration simulation transition. */
 	void PollBridge();
 
+	/** While a trainer holds the clock, looks for its next action every frame instead of at PollHz. */
+	void WatchForAction();
+	FDateTime WatchedActionStamp;
+	bool bWatchingForAction = false;
+
 	AAeroDronePawn* ResolveDrone();
 
 	void WriteObservation(int32 Step, const FString& Error = FString());

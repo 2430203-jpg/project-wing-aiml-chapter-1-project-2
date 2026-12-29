@@ -9,7 +9,7 @@ between Unreal and Python and works without external services beyond the local A
 
 The existing TCP JSON-lines `UnrealDrone` adapter remains an optional control boundary; the current
 Unreal project does not expose its matching TCP server, so it is not the selected telemetry path.
-For closed-loop control of the kinematic Unreal simulation, the project exposes a sequenced
+For closed-loop control of the Unreal simulation, the project exposes a sequenced
 file-based agent bridge under `Simulation/AgentBridge/`. Python writes bounded body-frame actions
 and waits for matching session/step observations. Unreal expires external control after a short
 command lease and hands the drone back to its return mission.

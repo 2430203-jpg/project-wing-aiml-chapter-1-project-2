@@ -6,6 +6,7 @@
 #include "GameFramework/Pawn.h"
 #include "UObject/SoftObjectPtr.h"
 #include "Core/AeroTypes.h"
+#include "Drone/AeroFlightModel.h"
 #include "AeroDronePawn.generated.h"
 
 class UStaticMeshComponent;
@@ -24,11 +25,14 @@ class UAeroSeismicSensorComponent;
 class UAeroTelemetryComponent;
 class UUserWidget;
 class FAeroFlightReport;
+class AAeroWeatherDirector;
 
 /**
  * The simulated airframe.
  *
- * Movement is kinematic and integrated per simulation slice.
+ * Motion comes from FQuadrotor (AeroFlightModel.h): thrust, drag, wind and inertia integrated at
+ * 400 Hz inside each simulation slice. The mission and external agents only choose velocities, which
+ * an onboard autopilot then has to fly. World geometry is resolved here by sweeping the airframe.
  *
  * The mission finite state machine is the one EAeroDroneState describes:
  *
@@ -90,6 +94,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aero|Flight")
 	float VerticalSpeed = 400.0f;
 
+	/** The autopilot keeps this far above ground, trees and roofs on its way, cm. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aero|Navigation")
+	float TerrainClearance = 1500.0f;
+
+	/** Raise a waypoint that would lie in or just above the terrain. The dock itself is left alone. */
+	FVector ClearOfTerrain(const FVector& Target) const;
+
 	/** Cruise altitude above HomeLocation, cm. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aero|Flight")
 	float CruiseAltitude = 12000.0f;
@@ -102,7 +113,15 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aero|Flight")
 	float TurnRate = 120.0f;
 
-	/** Sweep radius used to avoid blocking world geometry during controlled flight. */
+	/** Closing speed at which touching world geometry is a crash rather than a bump, cm/s. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aero|Flight|Safety")
+	float CrashSpeed = 200.0f;
+
+	/** Forecast 10 m wind above which the autonomous mission stays docked or returns, m/s. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aero|Flight|Safety")
+	float MaxOperatingWindMps = 12.0f;
+
+	/** Clearance the autonomous mission keeps when looking ahead for obstacles, cm. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aero|Flight|Safety")
 	float CollisionAvoidanceRadius = 45.0f;
 
@@ -143,12 +162,12 @@ public:
 	float MaxPatrolSeconds = 240.0f;
 
 	/**
-	 * Gimbal mount relative to the airframe root, cm. Sits under the nose: the rotor disc reaches
-	 * roughly 43 cm out and 28 cm up, so a mount inside that envelope puts the airframe itself in
-	 * every captured frame. Kept below the disc and forward of the body centre.
+	 * Gimbal pivot relative to the airframe root, cm: the pitch axis of the modelled camera pod. The
+	 * pod and propellers are hidden from scene captures, so the drone never appears in its own frames.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aero|Camera")
-	FVector CameraOffset = FVector(26.0f, 0.0f, 1.0f);
+	FVector CameraOffset = FVector(AeroAirframeData::GimbalPivotM[0] * 100.0, AeroAirframeData::GimbalPivotM[1] * 100.0,
+		AeroAirframeData::GimbalPivotM[2] * 100.0);
 
 	/** Gimbal pitch, degrees. Negative looks down at the survey angle. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aero|Camera")
@@ -231,6 +250,18 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Aero|Drone")
 	TObjectPtr<UStaticMeshComponent> Body;
+
+	/** Camera pod, stabilised with the sensors it represents. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Aero|Drone")
+	TObjectPtr<UStaticMeshComponent> GimbalPod;
+
+	/** Propellers in flight-model order, turned at the speed the model computes. */
+	UPROPERTY(VisibleAnywhere, Category = "Aero|Drone")
+	TObjectPtr<UStaticMeshComponent> Rotors[4];
+
+	/** Stands in for each propeller once it turns too fast to see as blades. */
+	UPROPERTY(VisibleAnywhere, Category = "Aero|Drone")
+	TObjectPtr<UStaticMeshComponent> RotorDiscs[4];
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Aero|Drone")
 	TObjectPtr<USpringArmComponent> CameraBoom;
@@ -326,11 +357,23 @@ public:
 
 	/**
 	 * One action step. BodyVelocity is cm/s in the airframe's own frame (X forward, Y right, Z up) and
-	 * is clamped to MaxCommandedSpeed; YawRateDegPerSec is clamped to TurnRate. Kinematic, so the same
-	 * action sequence always produces the same trajectory.
+	 * is clamped to MaxCommandedSpeed; YawRateDegPerSec is clamped to TurnRate. The frame follows the
+	 * heading only, not the tilt. This is a setpoint: the airframe takes time to reach it, and wind
+	 * or limited thrust may stop it getting there. The same seed and actions replay identically.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Aero|RL")
 	void ApplyFlightCommand(const FVector& BodyVelocity, float YawRateDegPerSec);
+
+	/** Fly to a world position and hold it, under external control, until the next command. */
+	void ApplyNavigationTarget(const FVector& Target, float Speed);
+
+	/** True when settled at Target: on the deck for the dock, otherwise within 1.5 m. */
+	bool HasReached(const FVector& Target) const;
+
+	bool HasCrashed() const { return bCrashed; }
+
+	/** Wind at the 10 m reference height, m/s. */
+	float GetReferenceWindMps() const;
 
 	/** Stop moving without leaving external control. */
 	UFUNCTION(BlueprintCallable, Category = "Aero|RL")
@@ -344,8 +387,9 @@ public:
 	 * The same observation as a fixed-layout float vector for a policy:
 	 * [0..2] position relative to home (cm), [3..5] velocity (cm/s), [6] yaw (deg),
 	 * [7] altitude above home (cm), [8] battery fraction, [9..11] relative goal position (cm),
-	 * [12] last measured temperature (C), [13] last measured PM2.5 (ug/m3). No ground-truth hazard
-	 * labels or privileged hazard positions are included in the policy observation.
+	 * [12] last measured temperature (C), [13] last measured PM2.5 (ug/m3), [14] roll (deg),
+	 * [15] pitch (deg), [16] yaw rate (deg/s), [17..18] true wind X and Y (m/s), [19] downward
+	 * range (m), [20] range along the direction of travel (m). No ground-truth hazard labels or privileged hazard positions are included in the policy observation.
 	 */
 	UFUNCTION(BlueprintPure, Category = "Aero|RL")
 	TArray<float> GetObservationVector() const;
@@ -398,6 +442,31 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Aero|RL")
 	float MaxEpisodeSimSeconds = 60.0f;
 
+	/**
+	 * Vary the airframe and wind per seeded training episode, so a policy cannot rely on one exact
+	 * plant. Dashboard missions always fly the nominal airframe in their configured weather.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aero|RL")
+	bool bRandomizeEpisodeDynamics = true;
+
+	/** Seeded episode goals are drawn from this ring around the dock, clear of terrain, cm. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aero|RL")
+	float MinGoalRange = 10000.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aero|RL")
+	float MaxGoalRange = 40000.0f;
+
+	/** Goal height above the ground beneath it, cm. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aero|RL")
+	float MinGoalAltitude = 4000.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aero|RL")
+	float MaxGoalAltitude = 14000.0f;
+
+	/** Upper bound of the randomised 10 m wind, m/s. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aero|RL")
+	float MaxEpisodeWindMps = 8.0f;
+
 	/** Start a new scenario, from the next seed, at every episode boundary. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aero|RL")
 	bool bResetScenarioOnEpisodeReset = true;
@@ -438,9 +507,12 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "Aero|RL")
 	bool bExternalControlActive = false;
 
-	/** Envelope clamps for external control, so a random policy cannot fly off the map. */
+	/**
+	 * Envelope clamps for external control, so a random policy cannot fly off the map. The floor is below
+	 * the dock because mountain docks overlook valleys; the terrain itself is what stops a descent.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aero|RL")
-	float MinAltitudeAboveHome = 0.0f;
+	float MinAltitudeAboveHome = -40000.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aero|RL")
 	float MaxAltitudeAboveHome = 40000.0f;
@@ -472,18 +544,46 @@ protected:
 	/** Push CameraOffset/CameraRotation onto the boom and camera. */
 	void ApplyCameraMount();
 
+	/** Integrate the flight model for one slice and move the actor through the world. */
+	void AdvancePhysics(const FVector& WorldVelocity, float YawRateDegPerSec, float DeltaSeconds);
+
+	/** A reachable goal in open air. Falls back to a point above the dock. */
+	FVector ChooseGoal(AeroFlight::FRandom& Random) const;
+
+	/** Turn the propeller meshes by the angle the model's rotors covered in DeltaSeconds. */
+	void AnimateRotors(float DeltaSeconds);
+
+	/** Put the flight model at rest wherever the actor now is. */
+	void ResetPhysics();
+
+	/** Mark the airframe destroyed: motors stop and it falls. */
+	void Crash(const TCHAR* Cause, float ImpactSpeed);
+
+	/** Velocity that approaches Target and stops there, cm/s. */
+	FVector GuidanceVelocity(const FVector& Target, float Speed) const;
+
+	/** Keep an externally commanded velocity from leaving the flight envelope. */
+	FVector LimitToEnvelope(const FVector& WorldVelocity) const;
+
+	float TraceRangeM(const FVector& Direction, float MaxRangeM) const;
+
+	AAeroWeatherDirector* FindWeather() const;
+
+	/** Hold the camera and sensors level while the airframe tilts under them. */
+	void StabilizeGimbal();
+
 	/** Step towards Target at Speed, then face the direction of travel. */
 	void MoveTowards(const FVector& Target, float Speed, float DeltaSeconds);
 
-	void FaceTowards(const FVector& Target, float DeltaSeconds);
+	/** Height of whatever stands highest at this XY: ground, canopy or roof. */
+	bool FindSurface(const FVector& Position, double& OutZ) const;
 
 	/** Build a square patrol loop around HomeLocation at PatrolRadius. */
 	void BuildDefaultPatrolLoop();
 
 	/**
-	 * Drop any pitch or roll carried by the placed actor or the dock it launched from. The airframe
-	 * never banks, so an authored tilt is wrong twice over: roll 180 renders the whole chase view
-	 * upside down, and pitch is added on top of the camera's own framing.
+	 * Drop any pitch or roll carried by the placed actor or the dock it launched from. On the pad the
+	 * airframe is level; tilt only ever comes from the flight model.
 	 */
 	void SnapUpright();
 
@@ -504,6 +604,29 @@ protected:
 
 	/** Commanded body-frame velocity, cm/s. */
 	FVector CommandedBodyVelocity = FVector::ZeroVector;
+
+	AeroFlight::FQuadrotor Flight;
+
+	double RotorAngleRad[4] = {0.0, 0.0, 0.0, 0.0};
+
+	/** Actor location the flight model last produced. Any other location means someone teleported us. */
+	FVector PhysicsLocation = FVector(TNumericLimits<double>::Max());
+
+	mutable TWeakObjectPtr<AAeroWeatherDirector> Weather;
+
+	double HomeAltitudeM = 0.0;
+
+	bool bHomeAltitudeKnown = false;
+
+	bool bCrashed = false;
+
+	float CrashedSeconds = 0.0f;
+
+	bool bNavigating = false;
+
+	FVector NavigationTarget = FVector::ZeroVector;
+
+	float NavigationSpeed = 0.0f;
 
 	/** Commanded yaw rate, deg/s. */
 	float CommandedYawRateDegPerSec = 0.0f;

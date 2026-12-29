@@ -34,14 +34,19 @@ STARTERS = (
 )
 
 
+# The Unreal level that carries the mission bridge, and its surveyed dock.
+WORLD_LEVEL = "L_Gangtok"
+WORLD_DOCK = GeoPoint(lat=27.3361983, lon=88.6295210)
+
+
 def valley_starter(home: GeoPoint | None = None) -> ScenarioDefinition:
-    """Use the connected map's WGS84 dock, or the recorded dock of the shipped Darjeeling level."""
-    dock = home or GeoPoint(lat=27.0382314, lon=88.2636994)
+    """Use the connected map's WGS84 dock, or the recorded dock of the shipped level."""
+    dock = home or WORLD_DOCK
     sensors = {key: SensorConfiguration(interval_s=2) for key in default_sensors()}
     sensors[SensorType.WATER_LEVEL] = SensorConfiguration(interval_s=1, noise_sd=0.03,
                                                          outage_start_s=18, outage_end_s=25)
     return ScenarioDefinition(
-        id="starter-aerovalley", name="L_AeroValley · Dock flood", seed=42, region_id="darjeeling-valley",
+        id="starter-gangtok", name=f"{WORLD_LEVEL} · Dock flood", seed=42, region_id="gangtok-hills",
         description="A native-map patrol around the dock. A river flood develops after 5 seconds; the water sensor drops out at 18–25 s.",
         bounds=BoundingBox(south=dock.lat - 0.0006, west=dock.lon - 0.0006,
                            north=dock.lat + 0.0006, east=dock.lon + 0.0006),

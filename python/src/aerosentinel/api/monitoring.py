@@ -11,7 +11,7 @@ from pydantic import BaseModel
 from aerosentinel.intelligence.risk import DEFAULT_SOIL_MOISTURE, BaselineRiskModel, LandslideRiskModel
 from aerosentinel.storage.repository import Repository
 
-# The live Unreal watcher uses this feed ID for the five authored L_AeroValley zones.
+# The live Unreal watcher uses this feed ID for the five authored L_Gangtok zones.
 VALLEY_REGION = "darjeeling-live"
 VALLEY_ZONES = {
     f"{VALLEY_REGION}/z-forest": "Forest",

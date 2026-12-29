@@ -31,7 +31,7 @@ from aerosentinel.autonomy.mission_runtime import SIMULATION_EPOCH, TERMINAL, Mi
 from aerosentinel.autonomy.unreal_bridge import UnrealAgentBridge
 from aerosentinel.autonomy.unreal_mission import NativeWorld, UnrealMission, bridge_directory
 from aerosentinel.geosim.scenario import CHANNELS
-from aerosentinel.geosim.starters import STARTERS, valley_starter
+from aerosentinel.geosim.starters import STARTERS, WORLD_LEVEL, valley_starter
 from aerosentinel.intelligence.mission_models import MissionModels
 from aerosentinel.storage.experiments import ExperimentJournal
 from aerosentinel.storage.image_store import ImageStore
@@ -225,7 +225,7 @@ def install_experiments(app: FastAPI, service: ExperimentService) -> None:
                 busy = world.busy or any(isinstance(runtime, UnrealMission) for runtime in service.active.values())
             native = {"available": service.pool is not None and not busy, "state": "busy" if busy else "ready",
                       "images": world.rendering,
-                      "reason": "A controller owns the Unreal drone" if busy else "L_AeroValley mission bridge is ready",
+                      "reason": "A controller owns the Unreal drone" if busy else f"{WORLD_LEVEL} mission bridge is ready",
                       **world.model_dump(include={"level", "home", "drone_id", "max_speed_mps", "max_range_m", "max_above_home_m"})}
         except ConnectionError as exc:
             native = {"available": False, "state": "disconnected", "reason": str(exc), "level": None, "home": None}
@@ -313,7 +313,7 @@ def install_experiments(app: FastAPI, service: ExperimentService) -> None:
                 plan = request.plan.model_copy(update={"waypoints": route["waypoints"]})
                 models = MissionModels(plan)
                 run = ExperimentRun(id=request.id, scenario=scenario, plan=plan, simulator="unreal",
-                                    simulator_version=f"UE {world.engine_version} · L_AeroValley · {world.protocol}",
+                                    simulator_version=f"UE {world.engine_version} · {WORLD_LEVEL} · {world.protocol}",
                                     simulation_epoch=SIMULATION_EPOCH, detector=models.detector_identity,
                                     risk_model=models.risk_identity)
                 runtime = UnrealMission(run, models, journal, world, UnrealAgentBridge(service.bridge_dir), service.images)
@@ -395,7 +395,7 @@ def install_experiments(app: FastAPI, service: ExperimentService) -> None:
             source = "Python numerical simulation"
             limitations = []
             if run.simulator == "unreal":
-                source = "Unreal Engine · L_AeroValley"
+                source = f"Unreal Engine · {WORLD_LEVEL}"
                 connected = isinstance(active, UnrealMission) and active.connected and run.status not in TERMINAL
                 if connected:
                     try:

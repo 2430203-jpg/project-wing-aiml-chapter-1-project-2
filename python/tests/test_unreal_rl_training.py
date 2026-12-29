@@ -356,3 +356,13 @@ def test_embedded_adapter_delegates_to_canonical_env_and_current_project():
         adapter.PROJECT_DIR / "Simulation" / "AgentBridge"
     )
     environment.close()
+
+
+def test_policy_from_another_flight_model_is_refused(tmp_path):
+    torch = pytest.importorskip("torch")
+    policy = train_unreal_rl._build_policy(14, 4)
+    path = tmp_path / "old.pt"
+    train_unreal_rl._save_policy(torch, path, policy, torch.optim.Adam(policy.parameters()), step=1,
+                                 observation_size=14, action_size=4, orthogonal_init=False)
+    with pytest.raises(ValueError, match="different flight model"):
+        train_unreal_rl._load_policy(torch, path, device="cpu", expected_observation_size=21)

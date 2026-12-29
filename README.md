@@ -49,7 +49,7 @@ flowchart LR
     API <-->|"Uploaded and replay media"| Media
 ```
 
-The Unreal sensor watcher and the mission bridge are separate paths: the watcher forwards exported sensor records to the monitoring API; the bridge exchanges session-scoped control actions and receipts for kinematic Unreal missions. The numerical Python simulator can run without Unreal.
+The Unreal sensor watcher and the mission bridge are separate paths: the watcher forwards exported sensor records to the monitoring API; the bridge exchanges session-scoped control actions and receipts for Unreal missions. The numerical Python simulator can run without Unreal.
 
 ## Patrol workflow
 
@@ -182,10 +182,10 @@ The automated CI checks Python and dashboard code. Unreal Engine builds and inte
 
 Work through these gates in order:
 
-1. **Get a clean Unreal 5.8 build and launch.** Resolve the compile errors, close any Editor process holding the module DLL, and open `L_AeroValley` in PIE. Use a rendered run when checking camera output; a headless or `-nullrhi` run cannot validate image capture.
-2. **Verify the complete RL transition.** Confirm reset, action submission, simulation advancement, reward calculation, and the next observation all refer to the same session and step. Check that the drone moves and that observations contain the expected 14 policy values.
+1. **Get a clean Unreal 5.8 build and launch.** Resolve the compile errors, close any Editor process holding the module DLL, and open `L_Gangtok` in PIE. Use a rendered run when checking camera output; a headless or `-nullrhi` run cannot validate image capture.
+2. **Verify the complete RL transition.** Confirm reset, action submission, simulation advancement, reward calculation, and the next observation all refer to the same session and step. Check that the drone moves and that observations contain the expected 21 policy values.
 3. **Verify fresh sensor data end to end.** Confirm RGB and thermal files are created and their references resolve; ingest fresh Unreal records and check the API, WebSocket proxy, and dashboard. Seismic contract and API support are implemented; confirm fresh Unreal Seismic records appear in the live data path as well.
-4. **Run only a short PPO smoke test.** After the rendered sensor check, start one standalone Unreal session with `.\scripts\start_valley.ps1 -Profile Training`; it uses null RHI because the 14-value policy input has no camera pixels. The runtime-enforced episode limit is 60 simulated seconds, actions remain 0.1 seconds, polling defaults to 0.005 seconds, and PPO defaults to CPU with a batch size of 256. Reload the resulting `.pt` checkpoint and compare held-out performance with the same-seed random baseline before increasing training time.
+4. **Run only a short PPO smoke test.** After the rendered sensor check, start one standalone Unreal session with `.\scripts\start_valley.ps1 -Profile Training`; it uses null RHI because the 21-value policy input has no camera pixels. The runtime-enforced episode limit is 60 simulated seconds, actions remain 0.1 seconds, polling defaults to 0.005 seconds, and PPO defaults to CPU with a batch size of 256. Reload the resulting `.pt` checkpoint and compare held-out performance with the same-seed random baseline before increasing training time.
 5. **Validate parallelism separately.** Parallel PPO collection is not implemented. First test two Unreal instances with separate bridge directories and confirm they fit in available memory; only then add multi-environment collection.
 6. **Validate deployment integrations separately.** PostgreSQL/PostGIS and MinIO service-level checks remain outstanding. They are not prerequisites for a local SQLite-based Unreal PPO smoke test.
 

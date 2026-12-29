@@ -108,7 +108,7 @@ AeroSentineal/
 │
 ├─ Content/AeroSentinel/
 │  ├─ Core/        BP_AeroGameMode, BP_AeroPlayerController, BP_AeroGameInstance
-│  ├─ World/       Levels/L_AeroValley, Landscape/, Materials/, PCG/, Splines/
+│  ├─ World/       Levels/L_Gangtok, Gangtok/, Landscape/, Materials/, PCG/, Splines/
 │  ├─ Drone/       Meshes/, BP_Drone, BP_DockingStation
 │  ├─ Sensors/     M_Thermal, RT_*, BP_SensorRig
 │  ├─ Disasters/   Niagara/, Materials/, BP_Disaster*

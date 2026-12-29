@@ -93,8 +93,8 @@ void UAeroGeoSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 		}
 	}
 
-	if (Settings->bDarjeelingHighlands
-		&& UGameplayStatics::GetCurrentLevelName(&InWorld) == TEXT("L_AeroValley"))
+	const FString Level = UGameplayStatics::GetCurrentLevelName(&InWorld);
+	if (Settings->bDarjeelingHighlands && Level == TEXT("L_Gangtok"))
 	{
 		Highlands = InWorld.SpawnActor<AAeroHighlandLandscape>();
 	}

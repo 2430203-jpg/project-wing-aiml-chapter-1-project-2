@@ -146,7 +146,7 @@ export function Missions({ scenarios, scenarioId, setScenarioId, plan, setPlan, 
       <form className="mission-panel mission-stack" onSubmit={start}>
         <h2>Mission plan</h2>
         <label>Simulator<select value={simulator} onChange={(e) => changeSimulator(e.target.value as Simulator)}>
-          <option value="python">Python numerical simulation</option><option value="unreal">Unreal Engine · L_AeroValley</option>
+          <option value="python">Python numerical simulation</option><option value="unreal">Unreal Engine · L_Gangtok</option>
         </select></label>
         {native && <div className="bridge-status" role="status">
           <strong>{capabilities.error ? "Bridge status unavailable" : capabilities.loading ? "Checking Unreal bridge…"
@@ -182,7 +182,7 @@ export function Missions({ scenarios, scenarioId, setScenarioId, plan, setPlan, 
           <button type="button" disabled={!canPreview || !currentPreview || busy} onClick={() => setPreviewRevision((current) => current + 1)}>Refresh route preview</button>
           <button className="primary" type="submit" disabled={!scenario || busy || !canLaunch}>{native ? "Start Unreal mission" : "Start mission"}</button>
         </div>
-        {homeOutside && <p className="field-error">The Unreal dock is outside this scenario. Use the L_AeroValley starter or center the scenario on the connected dock in Scenario Studio.</p>}
+        {homeOutside && <p className="field-error">The Unreal dock is outside this scenario. Use the L_Gangtok starter or center the scenario on the connected dock in Scenario Studio.</p>}
         <Status error={currentPreview?.error} />
         {canPreview && !currentPreview && <p role="status">Updating route preview…</p>}
         {freshRoute && <p role="status">{freshRoute.waypoints.length} {freshRoute.waypoints.length === 1 ? "waypoint" : "waypoints"} · {freshRoute.distance_m.toFixed(0)} m loop · {freshRoute.duration_s.toFixed(0)} simulated s ·

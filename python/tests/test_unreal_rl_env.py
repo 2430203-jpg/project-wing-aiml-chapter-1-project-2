@@ -26,6 +26,7 @@ class _Observation:
     reward: float
     terminated: bool
     truncated: bool
+    crashed: bool = False
 
     @property
     def done(self) -> bool:
@@ -54,7 +55,8 @@ class _FakeBridge:
 
 def _policy_values(goal_x: float, goal_y: float, goal_z: float) -> tuple[float, ...]:
     return (80_000.0, 0.0, 20_000.0, 0.0, 0.0, 0.0, 0.0, 20_000.0, 1.0,
-            goal_x, goal_y, goal_z, 0.0, 0.0)
+            goal_x, goal_y, goal_z, 0.0, 0.0,
+            9.0, 0.0, 0.0, 3.0, 0.0, 50.0, 25.0)
 
 
 def _observation(
@@ -85,9 +87,10 @@ def test_unreal_rl_env_normalizes_observation_and_sends_bounded_seeded_action(mo
     environment = rl_env.UnrealDroneEnv(tmp_path)
 
     observation, info = environment.reset(seed=17)
-    assert observation.shape == (14,)
+    assert observation.shape == (21,)
     assert observation[0] == 1.0
     assert observation[9] == 0.5
+    assert np.allclose(observation[14:], [0.2, 0.0, 0.0, 0.2, 0.0, 1.0, 0.5])
     assert info["scenario_seed"] == 17
     assert environment.bridge.seed == 17
 
@@ -129,12 +132,12 @@ def test_unreal_rl_env_rejects_invalid_reset_seed(monkeypatch, tmp_path, seed):
 def test_unreal_rl_env_invalid_reset_observation_requires_another_reset(monkeypatch, tmp_path):
     class InvalidResetBridge(_FakeBridge):
         def reset(self, *, seed=None):
-            return _observation(step=0, values=(0.0,) * 13)
+            return _observation(step=0, values=(0.0,) * 14)
 
     monkeypatch.setattr(rl_env, "UnrealAgentBridge", InvalidResetBridge)
     environment = rl_env.UnrealDroneEnv(tmp_path)
 
-    with pytest.raises(ValueError, match="14 finite values"):
+    with pytest.raises(ValueError, match="21 finite values"):
         environment.reset(seed=1)
     with pytest.raises(RuntimeError, match="reset the Unreal environment"):
         environment.step(np.zeros(4, dtype=np.float32))
@@ -143,13 +146,13 @@ def test_unreal_rl_env_invalid_reset_observation_requires_another_reset(monkeypa
 def test_unreal_rl_env_invalid_step_observation_ends_local_episode(monkeypatch, tmp_path):
     class InvalidStepBridge(_FakeBridge):
         def step(self, vx, vy, vz, yaw_rate):
-            return _observation(step=1, values=(float("nan"),) * 14)
+            return _observation(step=1, values=(float("nan"),) * 21)
 
     monkeypatch.setattr(rl_env, "UnrealAgentBridge", InvalidStepBridge)
     environment = rl_env.UnrealDroneEnv(tmp_path)
     environment.reset(seed=1)
 
-    with pytest.raises(ValueError, match="14 finite values"):
+    with pytest.raises(ValueError, match="21 finite values"):
         environment.step(np.zeros(4, dtype=np.float32))
     with pytest.raises(RuntimeError, match="reset the Unreal environment"):
         environment.step(np.zeros(4, dtype=np.float32))

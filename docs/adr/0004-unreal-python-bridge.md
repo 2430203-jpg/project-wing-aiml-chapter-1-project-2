@@ -6,7 +6,7 @@ The initial proposal was a transport-neutral JSON-lines `UnrealDrone` adapter, w
 Unreal TCP command server left as follow-up work. The current Unreal project does not expose that
 server, so the TCP adapter is not the supported Unreal control path.
 
-For closed-loop control of the kinematic Unreal simulation, the supported path is the sequenced
+For closed-loop control of the Unreal simulation, the supported path is the sequenced
 file-based bridge under `Simulation/AgentBridge/`. Python's `UnrealAgentBridge` and
 `UnrealDroneEnv` write bounded actions and wait for matching session/step observations. Unreal
 advances simulation time, returns the resulting observation and reward, and expires external

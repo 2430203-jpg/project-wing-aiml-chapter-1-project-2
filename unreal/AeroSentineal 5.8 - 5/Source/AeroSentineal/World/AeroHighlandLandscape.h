@@ -5,12 +5,7 @@
 #include "GameFramework/Actor.h"
 #include "AeroHighlandLandscape.generated.h"
 
-class UInstancedStaticMeshComponent;
-class UProceduralMeshComponent;
-class UDecalComponent;
-class UMaterialInstanceDynamic;
-
-/** Darjeeling-inspired ridge skyline and planted slopes around the AeroValley flight area. */
+/** Surface water on two monitored slopes, and the ground lookup shared by the rest of the simulation. */
 UCLASS(NotBlueprintable, Transient)
 class AAeroHighlandLandscape : public AActor
 {
@@ -19,7 +14,7 @@ class AAeroHighlandLandscape : public AActor
 public:
 	AAeroHighlandLandscape();
 
-	/** Find loaded landscape collision at XY, ignoring scenery, roofs and the airframe. */
+	/** Find the ground at XY: a landscape, or a mesh whose component is tagged AeroTerrain. Ignores scenery, roofs and the airframe. */
 	static bool TraceTerrain(UWorld& World, const FVector& Position, FHitResult& Hit);
 	static AAeroHighlandLandscape* ForWorld(UWorld* World);
 	void AdvanceSurfaceWater(double RainMmH, double Seconds);
@@ -31,31 +26,16 @@ protected:
 	virtual void BeginPlay() override;
 
 private:
-	void BuildRidges();
-	void PlantRows();
 	bool FindPlot(int32 Index, FHitResult& Centre) const;
-	void UpdateWetGround();
+	void FindPlots();
 	double SlopeWaterMm = 0, GullyWaterMm = 0;
-	double VisualElapsed = 0, SaturatedSeconds = 0, NextSlideCheck = 0;
+	double SaturatedSeconds = 0, NextSlideCheck = 0;
 	bool bSlideEnabled = false, bSlideTriggered = false;
-	UPROPERTY()
-	TObjectPtr<UDecalComponent> WetGround[2];
-	UPROPERTY()
-	TObjectPtr<UMaterialInstanceDynamic> WetMaterial[2];
-
-	UPROPERTY()
-	TObjectPtr<UProceduralMeshComponent> Ridges;
-	UPROPERTY()
-	TObjectPtr<UInstancedStaticMeshComponent> Tea;
-	UPROPERTY()
-	TObjectPtr<UInstancedStaticMeshComponent> StreamRocks;
-
-	struct FTeaPlot
+	struct FSoilPlot
 	{
 		FVector Centre = FVector::ZeroVector;
 		FVector Uphill = FVector::ZeroVector;
-		int32 NextRow = 0;
 	};
-	FTeaPlot Plots[2];
-	FTimerHandle PlantTimer;
+	FSoilPlot Plots[2];
+	FTimerHandle PlotTimer;
 };

@@ -57,7 +57,41 @@ void AAeroFloodActor::ApplyDisasterState()
 	WaterSurface->SetWorldScale3D(FVector(RadiusScale, RadiusScale, 0.01f));
 
 	// The surface height IS the reported waterline. There is no separate visual approximation to drift.
-	WaterSurface->SetWorldLocation(FVector(Origin.X, Origin.Y, GetWaterSurfaceZ()));
+	const FVector2D Grade = GetBedGrade();
+	WaterSurface->SetWorldLocationAndRotation(FVector(Origin.X, Origin.Y, GetWaterSurfaceZ()),
+		FRotationMatrix::MakeFromZ(FVector(-Grade.X, -Grade.Y, 1.0)).ToQuat());
+}
+
+FVector2D AAeroFloodActor::GetBedGrade() const
+{
+	if (GradedOrigin.Equals(Origin, 1.0) || !GetWorld())
+	{
+		return BedGrade;
+	}
+	// Least-squares plane through a ring of ground heights.
+	constexpr int32 Count = 12;
+	constexpr double RingCm = 4000.0;
+	FVector2D Sum = FVector2D::ZeroVector;
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		const double Angle = UE_DOUBLE_TWO_PI * Index / Count;
+		const FVector Offset(RingCm * FMath::Cos(Angle), RingCm * FMath::Sin(Angle), 0.0);
+		FHitResult Ground;
+		if (!AAeroHighlandLandscape::TraceTerrain(*GetWorld(), Origin + Offset, Ground))
+		{
+			return FVector2D::ZeroVector;
+		}
+		Sum += FVector2D(Offset) * Ground.ImpactPoint.Z;
+	}
+	Sum *= 2.0 / (Count * RingCm * RingCm);
+	BedGrade = Sum.Size() > 0.08 ? Sum : FVector2D::ZeroVector;
+	GradedOrigin = Origin;
+	return BedGrade;
+}
+
+double AAeroFloodActor::GetWaterSurfaceZAt(const FVector& WorldLocation) const
+{
+	return GetWaterSurfaceZ() + FVector2D::DotProduct(GetBedGrade(), FVector2D(WorldLocation - Origin));
 }
 
 float AAeroFloodActor::GetWaterSurfaceZ() const
@@ -101,7 +135,12 @@ FAeroGroundTruth AAeroFloodActor::GetGroundTruthAtLocation(const FVector& WorldL
 	FHitResult Ground;
 	if (World && AAeroHighlandLandscape::TraceTerrain(*World, WorldLocation, Ground))
 	{
-		const float DepthCm = GetWaterSurfaceZ() - static_cast<float>(Ground.ImpactPoint.Z);
+		float DepthCm = static_cast<float>(GetWaterSurfaceZAt(WorldLocation) - Ground.ImpactPoint.Z);
+		if (!GetBedGrade().IsZero())
+		{
+			// Running water drains out of a hollow on a slope; it cannot stand much deeper than its source.
+			DepthCm = FMath::Min(DepthCm, 1.5f * (GetWaterSurfaceZ() - static_cast<float>(Origin.Z)));
+		}
 		if (DepthCm <= 0.0f)
 		{
 			// Above the waterline: inside the circle geometrically, but not part of the flood.

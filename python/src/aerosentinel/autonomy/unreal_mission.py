@@ -1,4 +1,4 @@
-"""Drive one L_AeroValley airframe via its sequenced file bridge and journal acknowledged state."""
+"""Drive one simulated airframe via its sequenced file bridge and journal acknowledged state."""
 from __future__ import annotations
 
 import math
@@ -20,6 +20,7 @@ from aerosentinel_schemas.experiments import (
 from aerosentinel_schemas.geo import haversine_m
 from pydantic import BaseModel, Field, ValidationError
 
+from aerosentinel.geosim.starters import WORLD_LEVEL
 from aerosentinel.intelligence.mission_models import MissionModels
 from aerosentinel.storage.experiments import ExperimentJournal
 from aerosentinel.storage.image_store import ImageStore
@@ -59,18 +60,18 @@ class NativeWorld(BaseModel):
         try:
             world = cls.model_validate_json((directory / "status.json").read_bytes())
         except (OSError, ValidationError) as exc:
-            raise ConnectionError("Waiting for a local L_AeroValley game or Play-in-Editor session with the mission bridge") from exc
+            raise ConnectionError(f"Waiting for a local {WORLD_LEVEL} game or Play-in-Editor session with the mission bridge") from exc
         if world.utc.tzinfo is None or not -1 <= (utcnow() - world.utc).total_seconds() <= 5:
-            raise ConnectionError("Unreal heartbeat is stale. Open L_AeroValley and run or resume Play")
-        if world.level != "L_AeroValley":
-            raise ConnectionError(f"Unreal is running {world.level}. Open L_AeroValley to use mission control")
+            raise ConnectionError(f"Unreal heartbeat is stale. Open {WORLD_LEVEL} and run or resume Play")
+        if world.level != WORLD_LEVEL:
+            raise ConnectionError(f"Unreal is running {world.level}. Open {WORLD_LEVEL} to use mission control")
         return world
 
     def route(self, scenario, plan):
         if plan.drone_id != self.drone_id:
             raise ValueError(f"This world controls drone {self.drone_id}")
         if not contains(scenario.bounds, self.home):
-            raise ValueError("The saved bounds must include the Unreal dock. Choose the L_AeroValley flood starter or edit the bounds")
+            raise ValueError(f"The saved bounds must include the Unreal dock. Choose the {WORLD_LEVEL} flood starter or edit the bounds")
         if plan.speed_mps > self.max_speed_mps or plan.altitude_agl_m > self.max_above_home_m:
             raise ValueError(f"This drone supports up to {self.max_speed_mps:g} m/s and {self.max_above_home_m:g} m above home")
         if plan.strategy != "fixed":
@@ -268,7 +269,8 @@ class UnrealMission(MissionRuntime):
                     if remaining.state == "pending":
                         self.command_state(remaining, "rejected", "Native control released before this command could be dispatched")
             elif obs.done:
-                self.status(RunStatus.FAILED, "Unreal ended the flight before a confirmed return to dock")
+                self.status(RunStatus.FAILED, "The drone crashed" if obs.crashed else
+                            "Unreal ended the flight before a confirmed return to dock")
             elif obs.target_reached:
                 if self.run.status == RunStatus.RETURNING:
                     self.at_dock = True

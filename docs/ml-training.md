@@ -6,7 +6,7 @@ landslides, and structural damage at a sampled location.
 
 ## Generate a dataset
 
-1. Open `unreal/AeroSentineal 5.8 - 5/AeroSentineal.uproject` in Unreal Engine and run `L_AeroValley`.
+1. Open `unreal/AeroSentineal 5.8 - 5/AeroSentineal.uproject` in Unreal Engine and run `L_Gangtok`.
 2. Keep the simulation running long enough to cover the input window and forecast horizon. Scalar
    sensor components write measured values by default; their ground-truth fields are used only as
    labels.
@@ -44,13 +44,13 @@ them, runs the scalar detection and baseline-risk pipeline, and broadcasts any r
 The launcher writes live records under `Saved/DarjeelingLab`; `make ingest-unreal` uses that directory
 and `darjeeling-live` by default. This live feed is separate from `Simulation/Datasets`, which is
 used by the training workflows below.
-This telemetry path is one-way. To control the kinematic Unreal simulation, use
+This telemetry path is one-way. To control the Unreal simulation, use
 `aerosentinel.autonomy.unreal_bridge.UnrealAgentBridge` with the project
 `Simulation/AgentBridge/` directory. It exchanges sequenced session/step actions and observations;
 Unreal clamps the command envelope and returns control to its mission after two seconds without a
 renewed command. Run a small test while the level is playing with
 `python scripts/control_unreal_sim.py --vx 100 --steps 10`; command velocities are in cm/s in the
-drone body frame. It is not a ROS 2/PX4 or real-flight bridge.
+drone's heading frame. It is not a ROS 2/PX4 or real-flight bridge.
 
 ## Train a PPO policy in Unreal
 
@@ -59,17 +59,48 @@ used the drone's current location as its own waypoint, exposed ground-truth haza
 policy vector, and left externally controlled drones in the charging state. Those issues are
 corrected in the bridge and pawn: each action now advances a fixed simulation interval before reward
 and next observation are published; resets choose a real patrol goal and accept an explicit
-scenario seed; the 14-value policy observation contains relative goal position and sensor/
+scenario seed; the 21-value policy observation contains relative goal position and sensor/
 proprioceptive values, not hazard labels or hazard locations; the battery drains during control;
 and success/failure rewards are one-shot.
 
-This is a kinematic navigation/avoidance training baseline, not a camera-perception policy, physics
-flight model, ROS 2/PX4 controller, or flight-ready artifact. Validation on Unreal Engine 5.8.4
-includes a successful Editor Development build, the
-`AeroSentinel.Bridge.QueuedLeaseRenewal` automation test, and a headless `L_AeroValley` smoke test
-that reset the live environment and completed two RL transitions with 14-value observations.
-Interactive PIE and long PPO training/evaluation have not been run; complete those checks before
-treating a trained policy as validated.
+### Flight physics
+
+The drone is a simulated 2.4 kg quadrotor (`Drone/AeroFlightModel.h`), integrated at 400 Hz inside
+each simulation slice. A policy commands velocities; an onboard autopilot has to achieve them.
+
+| Modelled | Not modelled |
+|---|---|
+| Mass, inertia, tilt, motor lag and thrust limits | Blade flapping, vortex ring state, icing |
+| Body and rotor drag, air density, ground effect | Wind shaped by terrain or buildings |
+| Mean wind growing with height, plus Dryden turbulence | Sensor and state-estimate noise on pose and wind |
+| Battery load from thrust and airspeed, voltage sag | Temperature and ageing effects on the battery |
+| Contact with world geometry; above 2 m/s is a crash | Partial damage, collisions of individual rotors |
+
+Mass, inertia, drag area, rotor positions and the collision box come from the drone model itself.
+`Blender/scripts/build_survey_drone.py` builds the mesh and writes `Drone/AeroAirframeData.h` from it;
+`Content/Python/import_survey_drone.py` imports the result into Unreal. Edit the script, rerun both and
+rebuild, so that the drone on screen and the one in the physics stay the same. Part densities, motor
+and propeller coefficients are plausible values, not measurements, so identify them from flight logs
+before expecting a policy to transfer. Retrain policies whenever the airframe changes.
+
+Each seeded reset fixes the hazards, goal, airframe and wind, and replays identically for the same
+actions. Goals lie 100-400 m from the dock across the hillside, 40-140 m above the ground beneath them,
+so a goal can be hundreds of metres below the dock or above it. Mass varies by 8%, thrust by 5%, drag and motor lag by
+20%, and the 10 m wind is drawn from 0-8 m/s. Turn this off with `bRandomizeEpisodeDynamics` on the
+pawn. Dashboard missions always fly the nominal airframe and refuse wind above 12 m/s.
+
+`python/tests/test_flight_model.py` compiles the model without Unreal and checks it against
+closed-form physics. It is skipped when no C++ compiler is available.
+
+Policies trained on the removed L_AeroValley level saw flat ground and goals above the dock only. They
+load, but retrain them for L_Gangtok ([the world and its sources](world-builder.md)).
+
+Policies trained before this model used 14 observation values and instantaneous motion. They are
+rejected on evaluation and must be retrained.
+
+This is not a camera-perception policy, ROS 2/PX4 controller, or flight-ready artifact. On Unreal
+Engine 5.8.4 the build, a full dashboard mission and a 1,024-step PPO smoke run have completed with
+this physics. No policy has yet been trained to competence on it.
 
 Install the optional RL dependencies from the repository root (Python 3.11+):
 
@@ -97,7 +128,7 @@ Run the bridge, environment, trainer and seed-audit tests without launching Unre
 ```
 
 Open `unreal/AeroSentineal 5.8 - 5/AeroSentineal.uproject` in Unreal Engine and press **Play** in
-`L_AeroValley` for the interactive bridge check. For training, stop PIE and launch one standalone
+`L_Gangtok` for the interactive bridge check. For training, stop PIE and launch one standalone
 low-overhead simulation from the repository root:
 
 ```powershell
@@ -105,14 +136,15 @@ low-overhead simulation from the repository root:
 ```
 
 The `Training` profile uses `-nullrhi` by default, disables camera-frame writes and ray tracing,
-and removes the frame-rate cap. The 14-value policy observation contains position, velocity, yaw,
-altitude, battery, relative goal, measured temperature, and PM2.5; it does not contain camera
+and removes the frame-rate cap. The 21-value policy observation contains position, velocity, yaw,
+altitude, battery, relative goal, measured temperature, PM2.5, roll, pitch, yaw rate, horizontal wind,
+and downward and forward range; it does not contain camera
 pixels. The action duration remains 0.1 seconds and the runtime-enforced episode limit is 60 simulated
 seconds. If scalar observations fail under null RHI, use
 `.\scripts\start_valley.ps1 -Profile Training -Offscreen` to retain rendering without
 camera-frame writes, then verify resource use before training.
 
-Wait until `L_AeroValley` and the drone have loaded before starting Python; the launcher's initial
+Wait until `L_Gangtok` and the drone have loaded before starting Python; the launcher's initial
 profile/path messages appear before Unreal is ready to accept the first reset. In
 `Saved/Logs/AeroSentineal.log`, wait for the drone's `docked at home` startup message. Run only one
 trainer against a bridge directory and output prefix at a time.
@@ -136,7 +168,7 @@ In another terminal, with the standalone simulation running, start with a short 
 
 The trainer implements PPO directly in PyTorch with a tanh-squashed Gaussian actor, value critic,
 generalized advantage estimation, and the clipped policy objective. It uses normalized
-four-component actions and a normalized 14-value observation, runs one live Unreal instance, logs
+four-component actions and a normalized 21-value observation, runs one live Unreal instance, logs
 completed episodes, saves resumable `.pt` checkpoints, and evaluates the final model deterministically
 on the separate `--eval-seed` sequence. Increase
 `--timesteps` and evaluation episodes for experiments; tune PPO parameters only against validation
@@ -148,7 +180,8 @@ success rate. PyTorch checkpoints use the `.pt` extension. Evaluate one independ
 
 The trainer currently collects from one Unreal environment. Before adding parallel PPO collection,
 first verify that two standalone Unreal instances fit in memory when each has a distinct
-`AEROSENTINEL_UNREAL_BRIDGE_DIR`; this machine previously exhausted memory during a rendered launch.
+`AEROSENTINEL_UNREAL_BRIDGE_DIR`. The trainer does not read that variable: pass it the same path with
+`--bridge-directory`. This machine previously exhausted memory during a rendered launch.
 
 The trainer defaults to PyTorch's standard linear-layer initialization because orthogonal
 initialization triggered a native access violation with the installed Windows CPU PyTorch build.
