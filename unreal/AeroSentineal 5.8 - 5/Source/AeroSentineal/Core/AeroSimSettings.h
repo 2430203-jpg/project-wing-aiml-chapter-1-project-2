@@ -64,7 +64,7 @@ public:
 
 	// ---------------------------------------------------------------- Geo
 
-	/** Spawn the Darjeeling training landscape when playing L_AeroValley. */
+	/** Run the hillside soil-water model in L_Gangtok. */
 	UPROPERTY(config, EditAnywhere, BlueprintReadOnly, Category = "Geo")
 	bool bDarjeelingHighlands = true;
 

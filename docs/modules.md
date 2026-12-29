@@ -10,10 +10,10 @@ readiness, calibrated disaster prediction, or validation against real-world data
 | A4 | Backend API | `python/src/aerosentinel/api/` | Region, observation, risk, alert, health, anomaly, acknowledgement, and WebSocket endpoints; optional API-key protection; configured alert notifications and background stale-alert resolution | Harden key lifecycle, rate limits, and production deployment |
 | B1 | Geo-simulator | `python/src/aerosentinel/geosim/` | Seeded flood/fire scenarios and zone-based geo simulation | Calibrate terrain and environmental processes |
 | B2 | Synthetic data | `python/src/aerosentinel/datagen/` | Exports months of production-schema observations with flood and fire labels and disjoint scenario splits | Validate model performance using observed sensor data |
-| B3 | 3D world | `unreal/AeroSentineal 5.8 - 5/Content`, `unreal/AeroSentineal 5.8 - 5/Source/AeroSentineal/World` | World Partition Landscape with river, roads, bridges, village, and drone dock | [Inspect, edit, and validate AeroValley](world-builder.md) |
+| B3 | 3D world | `unreal/AeroSentineal 5.8 - 5/Content`, `unreal/AeroSentineal 5.8 - 5/Source/AeroSentineal/World` | Gangtok hillside from OpenStreetMap and Copernicus heights: terrain, buildings, roads, streams, forest and drone dock | [Rebuild, edit and check the world](world-builder.md) |
 | B4 | Scenario engine | `unreal/AeroSentineal 5.8 - 5/Source/AeroSentineal/Disaster` | Simplified time-evolving disaster simulation with ground-truth export | Calibrate and validate individual hazard models |
 | B5 | Virtual sensors | `unreal/AeroSentineal 5.8 - 5/Source/AeroSentineal/Sensors` | RGB, thermal, water-level, rainfall, soil-moisture, weather, gas, and telemetry records | Calibrate virtual sensors against target hardware |
-| C1 | Drone interfaces | `python/src/aerosentinel/autonomy/`, `unreal/AeroSentineal 5.8 - 5/Source/AeroSentineal/Drone` | Mock patrol, one-way telemetry ingestion, and bidirectional session-scoped control for kinematic Unreal simulation | Validate Unreal editor integration; add a separate ROS 2/PX4 SITL adapter when that toolchain is selected |
+| C1 | Drone interfaces | `python/src/aerosentinel/autonomy/`, `unreal/AeroSentineal 5.8 - 5/Source/AeroSentineal/Drone` | Mock patrol, one-way telemetry ingestion, and bidirectional session-scoped control for the Unreal simulation | Validate Unreal editor integration; add a separate ROS 2/PX4 SITL adapter when that toolchain is selected |
 | C2 | Dock & battery | `python/src/aerosentinel/autonomy/dock.py` | Simulated docking, charging, readiness thresholds, and optional cycle-based capacity fade (`BatteryHealth`) | Calibrate `BatteryHealth` fade against real cells (Plan 2); physical dock behaviour |
 | C3 | Scheduler | `python/src/aerosentinel/autonomy/scheduler.py` | Simulated patrol scheduling with battery-aware route trimming; `scheduler_multi.py` shares one drone and dock across regions (due-time then priority ordering, region-specific worlds, failing regions parked) | Wall-clock orchestration; multi-drone fleets |
 | C4 | Patrol planner | `python/src/aerosentinel/autonomy/planner.py` | Validated deterministic lawn-mower routes; `planner_advanced.py` adds circular no-fly-zone detours, wind-aware leg costs, and risk-weighted sampling; schedulers accept an injected planner | Terrain-aware altitude planning; non-circular no-fly shapes; validate wind model against flight data |
@@ -30,13 +30,13 @@ readiness, calibrated disaster prediction, or validation against real-world data
 
 - The selected local telemetry path is Unreal sensor JSON exports -> `scripts/ingest_unreal_records.py`
   -> FastAPI -> persistent repository -> dashboard. A separate file bridge supports bidirectional
-  kinematic Unreal control. ROS 2/PX4 and physical flight control are deferred; see
+  Unreal control. ROS 2/PX4 and physical flight control are deferred; see
   [ADR 0001](adr/0001-middleware.md).
 - Flood risk remains a baseline operational score, not a validated forecast. The synthetic LSTM
   and YOLO workflows are pipeline smoke tests only; their models are explicitly non-deployable.
 - PPO training and saved-policy evaluation code is available, including a same-seed random-action
-  baseline. Training has deliberately not been run; neither trained behavior nor Unreal policy
-  execution has been validated.
+  baseline. Only a smoke run has been done on the current flight physics; no policy has been
+  validated on it.
 - Image detections require optional ML dependencies and weights. The synthetic YOLO model does
   not validate performance on Unreal camera output or real imagery.
 - MinIO image uploads are supported by the API and Unreal file bridge, but service-level deployment

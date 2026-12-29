@@ -76,6 +76,11 @@ void UAeroBatteryComponent::AdvanceBattery(float DeltaTime)
 			break;
 		}
 
+		if (FlightLoadWatts >= 0.0f)
+		{
+			CurrentDrawWatts = FlightLoadWatts;
+		}
+
 		RemainingWh = FMath::Max(0.0f, RemainingWh - CurrentDrawWatts * DeltaTime * TimeScaleMultiplier / 3600.0f);
 	}
 
@@ -97,6 +102,22 @@ void UAeroBatteryComponent::AdvanceBattery(float DeltaTime)
 		UE_LOG(LogAeroSentinel, Log, TEXT("Battery %s fully charged"), *GetName());
 		OnFullyCharged.Broadcast();
 	}
+}
+
+float UAeroBatteryComponent::GetSupplyFraction() const
+{
+	if (RemainingWh <= KINDA_SMALL_NUMBER)
+	{
+		return 0.0f;
+	}
+	// Six lithium-polymer cells: 4.2 V full, a long plateau, and a knee near empty.
+	const float Charge = GetStateOfChargeFraction();
+	const float CellVolts = Charge > 0.1f
+		? FMath::Lerp(3.6f, 4.2f, (Charge - 0.1f) / 0.9f)
+		: FMath::Lerp(3.2f, 3.6f, Charge / 0.1f);
+	const float OpenVolts = 6.0f * CellVolts;
+	const float Sag = FMath::Max(FlightLoadWatts, 0.0f) / OpenVolts * InternalResistanceOhm;
+	return FMath::Clamp((OpenVolts - Sag) / 25.2f, 0.0f, 1.0f);
 }
 
 float UAeroBatteryComponent::GetStateOfChargeFraction() const

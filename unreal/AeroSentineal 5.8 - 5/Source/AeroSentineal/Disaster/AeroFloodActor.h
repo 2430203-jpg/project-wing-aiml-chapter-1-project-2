@@ -80,6 +80,12 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Aero|Disaster|Flood")
 	float GetWaterSurfaceZ() const;
 
+	/**
+	 * Height of the water surface over a point. Level on a floodplain; on a mountainside the water is
+	 * running, so its surface falls with the ground instead of standing out from the slope as a shelf.
+	 */
+	double GetWaterSurfaceZAt(const FVector& WorldLocation) const;
+
 	virtual FAeroGroundTruth GetGroundTruthAtLocation(const FVector& WorldLocation) const override;
 	virtual FAeroEnvironmentalDelta GetEnvironmentalDeltaAt(const FVector& WorldLocation) const override;
 	virtual float GetSurfaceTemperatureDeltaCAt(const FVector& WorldLocation) const override;
@@ -87,4 +93,10 @@ public:
 protected:
 	virtual void ApplyDisasterState() override;
 	virtual float ComputeAffectedRadiusCm(float InSeverity) const override;
+
+private:
+	/** Rise of the ground per unit distance east-west and north-south around Origin; zero where it is near level. */
+	FVector2D GetBedGrade() const;
+	mutable FVector2D BedGrade = FVector2D::ZeroVector;
+	mutable FVector GradedOrigin = FVector(TNumericLimits<double>::Max());
 };

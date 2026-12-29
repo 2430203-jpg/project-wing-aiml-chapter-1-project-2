@@ -101,7 +101,8 @@ namespace
 		{
 			const TMap<FString, FString> Names = {{TEXT("RGB"), TEXT("rgb")}, {TEXT("Thermal"), TEXT("thermal")},
 				{TEXT("WaterLevel"), TEXT("water_level")}, {TEXT("Rainfall"), TEXT("rainfall")},
-				{TEXT("SoilMoisture"), TEXT("soil_moisture")}, {TEXT("Gas"), TEXT("gas")}, {TEXT("Weather"), TEXT("weather")}};
+				{TEXT("SoilMoisture"), TEXT("soil_moisture")}, {TEXT("Gas"), TEXT("gas")}, {TEXT("Weather"), TEXT("weather")},
+				{TEXT("Seismic"), TEXT("seismic")}};
 			TInlineComponentArray<UAeroSensorComponent*> Components(&Drone);
 			for (UAeroSensorComponent* Sensor : Components)
 			{
@@ -151,6 +152,8 @@ namespace
 			double Value;
 			if ((*Weather)->TryGetNumberField(TEXT("wind_speed_mps"), Value)) Director->SetWindSpeedMps(Value);
 			else if (Preset == TEXT("dry_wind")) Director->SetWindSpeedMps(7.0f);
+			// Match the Python simulator's storm. The level's own Storm preset is beyond this airframe.
+			else if (Preset == TEXT("storm")) Director->SetWindSpeedMps(9.0f);
 			if ((*Weather)->TryGetNumberField(TEXT("air_temperature_c"), Value)) Director->SetAirTemperatureC(Value);
 			else if (Preset == TEXT("dry_wind")) Director->SetAirTemperatureC(34.0f);
 			if ((*Weather)->TryGetNumberField(TEXT("rainfall_mm_h"), Value)) Director->SetPrecipitationMmPerHour(Value);
@@ -283,6 +286,25 @@ AAeroDronePawn* UAeroAgentBridgeSubsystem::ResolveDrone()
 		UGameplayStatics::GetActorOfClass(World, AAeroDronePawn::StaticClass()));
 	CachedDrone = Drone;
 	return Drone;
+}
+
+void UAeroAgentBridgeSubsystem::WatchForAction()
+{
+	bWatchingForAction = false;
+	// Dashboard missions are paced in real time, so only training sessions are hurried along.
+	if (!bBridgeEnabled || OwnerToken.IsEmpty() || !ManagedRunId.IsEmpty()) return;
+	const FDateTime Stamp = IFileManager::Get().GetTimeStamp(*GetActionFilePath());
+	if (Stamp != WatchedActionStamp)
+	{
+		// The PollHz timer still runs, and catches a file that was locked or half replaced here.
+		WatchedActionStamp = Stamp;
+		PollBridge();
+	}
+	if (!bWatchingForAction)
+	{
+		bWatchingForAction = true;
+		GetWorld()->GetTimerManager().SetTimerForNextTick(this, &UAeroAgentBridgeSubsystem::WatchForAction);
+	}
 }
 
 void UAeroAgentBridgeSubsystem::PollBridge()
@@ -453,7 +475,15 @@ void UAeroAgentBridgeSubsystem::PollBridge()
 			FString RunId;
 			FString Reason;
 			UAeroDisasterSubsystem* Disasters = GetWorld()->GetSubsystem<UAeroDisasterSubsystem>();
-			if (!Action->TryGetStringField(TEXT("run_id"), RunId) || !Disasters ||
+			const TSharedPtr<FJsonObject>* ScenarioWeather = nullptr;
+			double Wind = 0.;
+			if ((*Scenario)->TryGetObjectField(TEXT("weather"), ScenarioWeather) &&
+				(*ScenarioWeather)->TryGetNumberField(TEXT("wind_speed_mps"), Wind) && Wind > Drone->MaxOperatingWindMps)
+			{
+				Reason = FString::Printf(TEXT("Wind of %.1f m/s exceeds this drone's %.1f m/s operating limit"),
+					Wind, Drone->MaxOperatingWindMps);
+			}
+			if (!Reason.IsEmpty() || !Action->TryGetStringField(TEXT("run_id"), RunId) || !Disasters ||
 				!Disasters->ApplyExperimentScenario(**Scenario, RunId, Reason))
 			{
 				SessionId = RequestedSession;
@@ -497,6 +527,11 @@ void UAeroAgentBridgeSubsystem::PollBridge()
 		LastExchangeUtc = FDateTime::UtcNow();
 		ExpiredManagedSession.Reset();
 		Clock->SetExternallyStepped(true);
+		if (ManagedRunId.IsEmpty() && !bWatchingForAction)
+		{
+			bWatchingForAction = true;
+			GetWorld()->GetTimerManager().SetTimerForNextTick(this, &UAeroAgentBridgeSubsystem::WatchForAction);
+		}
 
 		UE_LOG(LogAeroSentinel, Log,
 			TEXT("Agent bridge: episode reset at step %d with scenario seed %d."),
@@ -522,6 +557,7 @@ void UAeroAgentBridgeSubsystem::PollBridge()
 		const float StepDuration = !ManagedRunId.IsEmpty() ? LastManagedStepSeconds : GetStepDurationSeconds(Drone);
 		FVector BodyVelocity(Vx, Vy, Vz);
 		FVector Target;
+		double NavigationSpeed = 0.;
 		const TSharedPtr<FJsonObject>* Waypoint = nullptr;
 		const bool bNavigate = !ManagedRunId.IsEmpty() && Action->TryGetObjectField(TEXT("target"), Waypoint);
 		CommandId.Reset();
@@ -554,16 +590,20 @@ void UAeroAgentBridgeSubsystem::PollBridge()
 				WriteObservation(RequestedStep, TEXT("Waypoint or speed outside the native flight envelope"));
 				return;
 			}
-			BodyVelocity = Drone->GetActorRotation().UnrotateVector(
-				((Target - Drone->GetActorLocation()) / StepDuration).GetClampedToMaxSize(Speed * 100.));
+			// The waypoint for the dock is its deck exactly, so landing on it is recognised.
+			if (Altitude == 0. && FVector::Dist2D(Target, Home) < 10.) Target = Home;
+			// Heights are above the dock; on a hillside that can be underground, so fly over it instead.
+			else Target = Drone->ClearOfTerrain(Target);
+			NavigationSpeed = Speed * 100.;
 		}
 		Drone->SetExternalControlActive(true);
-		Drone->ApplyFlightCommand(BodyVelocity, static_cast<float>(YawRate));
+		if (bNavigate) Drone->ApplyNavigationTarget(Target, static_cast<float>(NavigationSpeed));
+		else Drone->ApplyFlightCommand(BodyVelocity, static_cast<float>(YawRate));
 
 		StepIndex = RequestedStep;
 		LastActionPayload = RawJson;
 		Clock->AdvanceSimulationTime(StepDuration);
-		bTargetReached = bNavigate && FVector::DistSquared(Target, Drone->GetActorLocation()) <= 4.0;
+		bTargetReached = bNavigate && Drone->HasReached(Target);
 		Drone->ClearFlightCommand();
 		Drone->ComputeStepReward();
 		LastExchangeRealSeconds = FPlatformTime::Seconds();
@@ -605,7 +645,7 @@ void UAeroAgentBridgeSubsystem::WriteHeartbeat(AAeroDronePawn& Drone)
 	Json->SetNumberField(TEXT("max_range_m"), Drone.MaxHorizontalRange / 100.);
 	Json->SetNumberField(TEXT("max_above_home_m"), Drone.MaxAltitudeAboveHome / 100.);
 	Json->SetNumberField(TEXT("battery_pct_per_s"), Battery->CapacityWh > 0.f ?
-		100. * FMath::Max(Battery->CruiseDrainWatts, Battery->ClimbDrainWatts) * Battery->TimeScaleMultiplier /
+		100. * Battery->PlanningDrainWatts * Battery->TimeScaleMultiplier /
 		(3600. * Battery->CapacityWh) : 100.);
 	Json->SetStringField(TEXT("engine_version"), FEngineVersion::Current().ToString());
 	FString Serialized;
@@ -723,8 +763,9 @@ void UAeroAgentBridgeSubsystem::WriteObservation(int32 Step, const FString& Erro
 	Root->SetNumberField(TEXT("reward"), Drone->GetLastStepReward());
 	Root->SetNumberField(TEXT("step_duration_seconds"), ManagedRunId.IsEmpty() ? GetStepDurationSeconds(Drone) : LastManagedStepSeconds);
 	const bool bTerminated = ManagedRunId.IsEmpty() ? Drone->IsEpisodeTerminated() :
-		(Drone->GetBattery() && Drone->GetBattery()->RemainingWh <= KINDA_SMALL_NUMBER);
+		(Drone->HasCrashed() || (Drone->GetBattery() && Drone->GetBattery()->RemainingWh <= KINDA_SMALL_NUMBER));
 	const bool bTruncated = ManagedRunId.IsEmpty() && Drone->IsEpisodeTruncated();
+	Root->SetBoolField(TEXT("crashed"), Drone->HasCrashed());
 	Root->SetBoolField(TEXT("terminated"), bTerminated);
 	Root->SetBoolField(TEXT("truncated"), bTruncated);
 	Root->SetBoolField(TEXT("done"),

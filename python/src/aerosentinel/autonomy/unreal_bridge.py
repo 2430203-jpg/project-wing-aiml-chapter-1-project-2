@@ -42,6 +42,7 @@ class UnrealAgentObservation:
     captured_at: datetime | None = None
     target_reached: bool = False
     owns_drone: bool = False
+    crashed: bool = False
     capture_counts: dict[str, int] = field(default_factory=dict)
 
     @property
@@ -334,6 +335,7 @@ def _parse_observation(payload: dict[str, Any]) -> UnrealAgentObservation:
         captured_at=datetime.fromisoformat(payload["captured_at"].replace("Z", "+00:00")) if "captured_at" in payload else None,
         target_reached=payload.get("target_reached") is True,
         owns_drone=payload.get("owns_drone") is True,
+        crashed=payload.get("crashed") is True,
         capture_counts=TypeAdapter(dict[str, int]).validate_python(payload.get("capture_counts", {}), strict=True),
         unsupported_parameters=tuple(
             item for item in payload.get("unsupported_parameters", []) if isinstance(item, str)

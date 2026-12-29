@@ -284,8 +284,14 @@ def _save_policy(
     temporary_path.replace(path)
 
 
-def _load_policy(torch: Any, path: Path, *, device: Any) -> Any:
+def _load_policy(torch: Any, path: Path, *, device: Any, expected_observation_size: int | None = None) -> Any:
     checkpoint = torch.load(path, map_location=device, weights_only=True)
+    size = int(checkpoint["observation_size"])
+    if expected_observation_size is not None and size != expected_observation_size:
+        raise ValueError(
+            f"{path} expects {size} observation values but the simulation provides {expected_observation_size}. "
+            "It was trained on a different flight model; train a new policy"
+        )
     policy = _build_policy(
         int(checkpoint["observation_size"]),
         int(checkpoint["action_size"]),
@@ -740,7 +746,9 @@ def _evaluate_saved(args: argparse.Namespace) -> None:
     device = _resolve_device(torch, args.device)
     if device.type == "cpu":
         torch.set_num_threads(1)
-    model = _load_policy(torch, args.model, device=device)
+    from aerosentinel.autonomy.rl_env import OBSERVATION_SIZE
+
+    model = _load_policy(torch, args.model, device=device, expected_observation_size=OBSERVATION_SIZE)
     metrics = _evaluate(
         model,
         args.bridge_directory,

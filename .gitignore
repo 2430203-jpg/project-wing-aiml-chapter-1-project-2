@@ -72,18 +72,16 @@ unreal/**/*.sdf
 /unreal/AeroSentineal 5.8 - 5/Simulation/AgentBridge/action.json
 /unreal/AeroSentineal 5.8 - 5/Simulation/AgentBridge/observation.json
 /unreal/AeroSentineal 5.8 - 5/Simulation/AgentBridge/status.json
+/unreal/AeroSentineal 5.8 - 5/Simulation/AgentBridge/*.tmp
 
-# Legacy Unity checkout
-unity/**/[Ll]ibrary/
-unity/**/[Tt]emp/
-unity/**/[Oo]bj/
-unity/**/[Bb]uild/
-unity/**/[Bb]uilds/
-unity/**/[Ll]ogs/
-unity/**/[Uu]ser[Ss]ettings/
-unity/**/*.csproj
-unity/**/*.sln
+# Blender: automatic backups, and exports that the scripts in Blender/scripts rebuild
+*.blend[0-9]*
+/unreal/AeroSentineal 5.8 - 5/Blender/exports/Gangtok/
+/unreal/AeroSentineal 5.8 - 5/Blender/exports/SurveyDrone/
+
+# Local captures and generated code graph
 captures/
+graphify-out/
 
 # D3 trained anomaly detection models
 /models/D3/*.joblib

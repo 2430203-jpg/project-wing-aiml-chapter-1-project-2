@@ -7,7 +7,7 @@ import pytest
 from aerosentinel.autonomy.mission_runtime import SIMULATION_EPOCH
 from aerosentinel.autonomy.unreal_bridge import UnrealAgentBridge, UnrealAgentObservation
 from aerosentinel.autonomy.unreal_mission import NativeWorld, UnrealMission, bridge_directory
-from aerosentinel.geosim.starters import valley_starter
+from aerosentinel.geosim.starters import WORLD_DOCK, WORLD_LEVEL, valley_starter
 from aerosentinel.intelligence.mission_models import MissionModels
 from aerosentinel.storage.experiments import ExperimentJournal
 from aerosentinel_schemas import utcnow
@@ -15,9 +15,9 @@ from aerosentinel_schemas.experiments import ExperimentRun, MissionCommand, Miss
 
 
 def world_status(tmp_path):
-    return dict(protocol="aero.mission-bridge/1", instance="world-instance", level="L_AeroValley",
+    return dict(protocol="aero.mission-bridge/1", instance="world-instance", level=WORLD_LEVEL,
                 utc=utcnow().isoformat(), busy=False, records_dir=str(tmp_path / "data"), drone_id="DRN-001",
-                home={"lat": 27.0382314, "lon": 88.2636994, "alt_m": 1912.4}, max_speed_mps=30,
+                home={"lat": WORLD_DOCK.lat, "lon": WORLD_DOCK.lon, "alt_m": 1789.0}, max_speed_mps=30,
                 max_range_m=800, max_above_home_m=400, battery_pct_per_s=0.073, engine_version="test")
 
 

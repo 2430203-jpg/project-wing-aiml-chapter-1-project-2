@@ -39,11 +39,11 @@ path. In Experiments, select a saved held-out scenario, compare fixed and adapti
 open a run's HTML/JSON report. An OpenStreetMap backdrop uses the network. Local zone outlines,
 markers and routes render independently of tile availability.
 
-### Fly a saved scenario in L_AeroValley
+### Fly a saved scenario in L_Gangtok
 
 1. Build the tracked `AeroSentinealEditor` target for your installed UE 5.8. Start the API and Vite with the commands above.
-2. In another PowerShell tab run `& .\scripts\start_valley.ps1`. This opens a standalone L_AeroValley game with the local mission bridge and the Flight graphics profile. You can also use `-InEditor` to open the map with the same settings, then press **Play**. Use one world per bridge directory. The launcher accepts `-Offscreen` for a camera-enabled background run and `-Profile Project` for your usual Unreal rendering settings.
-3. In Scenario Studio, use the L_AeroValley starter, or centre a draft around the connected dock and then save it. In Missions, select the saved revision and **Unreal**. Check the reported dock, limits and route preview. Native waypoint altitude is metres above the dock. Use the fixed strategy for Unreal.
+2. In another PowerShell tab run `& .\scripts\start_valley.ps1`. This opens a standalone L_Gangtok game with the local mission bridge and the Flight graphics profile. You can also use `-InEditor` to open the map with the same settings, then press **Play**. Use one world per bridge directory. The launcher accepts `-Offscreen` for a camera-enabled background run and `-Profile Project` for your usual Unreal rendering settings.
+3. In Scenario Studio, use the L_Gangtok starter, or centre a draft around the connected dock and then save it. In Missions, select the saved revision and **Unreal**. Check the reported dock, limits and route preview. Native waypoint altitude is metres above the dock. Use the fixed strategy for Unreal.
 4. Start the mission. The API records the pending command, dispatches it and records the matching Unreal receipt. Request an investigation, resume patrol or return to the dock from Missions. Stop commands return the drone to the dock and mark the run cancelled on release. If the world disconnects, consult the last acknowledgement, heartbeat and telemetry age.
 5. Use **Open recorded flight** in Missions, or select the run in Replay. Scrub to inspect native pose, measured readings, health, command transitions and published RGB/false-colour frames. **Link to this moment** bookmarks the selected time. Replay reads SQLite and the media store and also works with Unreal closed. Keep both the journal database and its media directory when moving recordings to another installation. Live launcher sessions save raw Unreal captures under `unreal/AeroSentineal 5.8 - 5/Saved/DarjeelingLab`. The Unreal heartbeat tells the mission API where to read each run's files.
 
@@ -130,7 +130,7 @@ regional ingestion CLI remains available separately for historical data.
 
 | Status | Source inventory |
 | --- | --- |
-| Existing | Python flood/fire demo, fixed route and battery logic, regional ingestion, storage and alerts, Unreal kinematic pawn and sensor records, Leaflet dashboard |
+| Existing | Python flood/fire demo, fixed route and battery logic, regional ingestion, storage and alerts, Unreal quadrotor pawn and sensor records, Leaflet dashboard |
 | Existing components now connected | Local Unreal agent bridge, native waypoint control, sensor exports and camera storage, numerical hazard and planner primitives, threshold and baseline analysis, optional learned-model adapters |
 | New | Scenario revisions, run journal, mission worker, acknowledgements, health and incident evidence, causal replay, paired comparisons and reports |
 | Engine or dependency work | Blueprint hazard art, terrain setup for other maps and optional learned-model checkpoints |
@@ -235,7 +235,7 @@ Work in the tracked `unreal/AeroSentineal 5.8 - 5` project. Keep its module spel
 [Windows Unreal walkthrough](../README.md#play-the-darjeeling-highlands-on-windows) for the
 engine, modules and map. For a local scenario configuration check, use the following setup.
 
-1. Build the `AeroSentinealEditor` target and open `L_AeroValley`. The level needs a
+1. Build the `AeroSentinealEditor` target and open `L_Gangtok`. The level needs a
    working GeoReferencingSystem, visible terrain collision, one docked `AAeroDronePawn`,
    zone volumes and, for weather, an `AAeroWeatherDirector`.
 2. To author visuals, create Blueprint children of **AeroFloodActor** and **AeroFireActor**.
@@ -246,7 +246,7 @@ engine, modules and map. For a local scenario configuration check, use the follo
    hazards during an isolated comparison.
 3. Create or edit a Scenario Studio definition whose hazard coordinates fall inside the
    active map's loaded terrain and export its JSON. The Darjeeling map profile uses an origin
-   near 27.05° N, 88.26° E. Check the actual map origin before choosing coordinates.
+   near 27.336° N, 88.630° E. Check the actual map origin before choosing coordinates.
 4. Start Play in one level instance. Wait for terrain and the dock to initialise. Close any
    other client that writes the same local `Simulation/AgentBridge/action.json`. Run the
    script from the repository root.

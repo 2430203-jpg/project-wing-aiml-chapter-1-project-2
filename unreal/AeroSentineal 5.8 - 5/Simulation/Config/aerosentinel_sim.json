@@ -2,38 +2,38 @@
   "schema": "aerosentinel.sim.config/1",
   "project": "AeroSentineal",
   "engine_version": "5.8.4",
-  "level": "/Game/AeroSentinel/World/Levels/L_AeroValley",
+  "level": "/Game/AeroSentinel/World/Levels/L_Gangtok",
   "geo": {
     "geographic_crs": "EPSG:4326",
     "projected_crs": "EPSG:32645",
     "planet_shape": "FlatPlanet",
     "origin": {
-      "latitude": 27.05,
-      "longitude": 88.26,
+      "latitude": 27.34935,
+      "longitude": 88.64715,
       "altitude_m": 1800.0
     },
     "region": {
       "extent_m": [
-        2016.0,
-        2016.0
+        5120.0,
+        5120.0
       ],
       "engine_bounds_cm": [
-        0.0,
-        201600.0,
-        0.0,
-        201600.0
+        -256000.0,
+        256000.0,
+        -256000.0,
+        256000.0
       ],
       "surface_z_m": [
-        20.69,
-        123.11
+        -656.0,
+        1059.0
       ],
       "surface_altitude_asl_m": [
-        1820.69,
-        1923.11
+        1144.0,
+        2859.0
       ]
     },
     "units": "unreal_uu_is_centimetre",
-    "note": "Default play profile. Terrain is synthetic. The authored map, archived records and terrain_profile.json use the original 380 m origin (46.4813 N, 6.9104 E, EPSG:32631). Add 1420 m to archived terrain_profile.json heights for this profile."
+    "note": "Gangtok, Sikkim. Terrain heights from Copernicus DEM GLO-30; buildings, roads and streams from OpenStreetMap (ODbL). Origin is the centre of the map extract. The retired synthetic level L_AeroValley used 27.05 N, 88.26 E."
   },
   "time": {
     "start_utc": "2026-06-01T06:00:00.000Z",

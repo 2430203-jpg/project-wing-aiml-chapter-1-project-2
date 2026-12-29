@@ -20,6 +20,9 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE(FAeroBatteryFullSignature);
  *   99 Wh pack, 190 W in cruise  -> about 31 min of patrol, which is a plausible survey quad
  *   320 W charger on the pad     -> about 18 min to refill
  *
+ * In flight the pawn supplies the draw its flight model computed; the *DrainWatts constants only
+ * apply to an airframe without one.
+ *
  * TimeScaleMultiplier exists so a full drain-charge cycle can be watched in a test without inventing
  * different energy numbers; leave it at 1.0 for any data-generating run.
  */
@@ -66,6 +69,20 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aero|Battery")
 	float TimeScaleMultiplier = 1.0f;
 
+	/** Worst-case sustained draw, used to plan a reserve. Climbing or flying fast costs far more than cruise. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aero|Battery")
+	float PlanningDrainWatts = 420.0f;
+
+	/** Pack internal resistance, ohms. Sets how far the voltage sags under load. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aero|Battery")
+	float InternalResistanceOhm = 0.03f;
+
+	/** Electrical power the airframe is drawing now, watts. Replaces the per-state constants in flight. */
+	void SetFlightLoadWatts(float Watts) { FlightLoadWatts = Watts; }
+
+	/** Loaded pack voltage over full-charge voltage. Zero when the pack is empty. */
+	float GetSupplyFraction() const;
+
 	/** Energy left in the pack, watt-hours. */
 	UPROPERTY(BlueprintReadOnly, Category = "Aero|Battery")
 	float RemainingWh = 99.0f;
@@ -94,6 +111,9 @@ public:
 	void SetStateOfChargeFraction(float Fraction);
 
 protected:
+	/** Negative until a flight model reports a load. */
+	float FlightLoadWatts = -1.0f;
+
 	bool bReserveNotified = false;
 
 	bool bFullNotified = false;

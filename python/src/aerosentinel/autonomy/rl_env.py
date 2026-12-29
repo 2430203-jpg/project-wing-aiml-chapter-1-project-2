@@ -27,18 +27,27 @@ _OBSERVATION_SCALE = np.asarray(
         40_000.0,
         50.0,
         1_000.0,
+        45.0,
+        45.0,
+        120.0,
+        15.0,
+        15.0,
+        50.0,
+        50.0,
     ],
     dtype=np.float32,
 )
 _OBSERVATION_CLIP = 10.0
+OBSERVATION_SIZE = len(_OBSERVATION_SCALE)
 
 
 class UnrealDroneEnv(gym.Env[np.ndarray, np.ndarray]):
     """Control one running Unreal PIE session through its sequenced file bridge.
 
-    The action is normalized body-frame velocity (forward, right, up) plus yaw rate.
-    The observation is a normalized 14-value proprioceptive and sensor vector. This
-    environment is for Unreal simulation training only, not hardware or flight use.
+    The action is a normalized heading-frame velocity setpoint (forward, right, up) plus yaw
+    rate; the simulated autopilot, thrust limits and wind decide how closely it is followed.
+    The observation is a normalized 21-value proprioceptive and sensor vector, ending in roll,
+    pitch, yaw rate, wind, and downward and forward range. This environment is for Unreal simulation training only, not hardware or flight use.
     """
 
     metadata: dict[str, Any] = {"render_modes": []}
@@ -66,7 +75,7 @@ class UnrealDroneEnv(gym.Env[np.ndarray, np.ndarray]):
         self.observation_space = spaces.Box(
             low=-_OBSERVATION_CLIP,
             high=_OBSERVATION_CLIP,
-            shape=(14,),
+            shape=(OBSERVATION_SIZE,),
             dtype=np.float32,
         )
         self._episode_done = True
@@ -146,8 +155,8 @@ class UnrealDroneEnv(gym.Env[np.ndarray, np.ndarray]):
     @staticmethod
     def _to_policy_observation(observation: UnrealAgentObservation) -> np.ndarray:
         values = np.asarray(observation.values, dtype=np.float32)
-        if values.shape != (14,) or not np.isfinite(values).all():
-            raise ValueError("Unreal policy observation must contain 14 finite values")
+        if values.shape != (OBSERVATION_SIZE,) or not np.isfinite(values).all():
+            raise ValueError(f"Unreal policy observation must contain {OBSERVATION_SIZE} finite values")
         return np.clip(values / _OBSERVATION_SCALE, -_OBSERVATION_CLIP, _OBSERVATION_CLIP)
 
     @staticmethod
@@ -161,6 +170,7 @@ class UnrealDroneEnv(gym.Env[np.ndarray, np.ndarray]):
             "episode_seconds": observation.episode_seconds,
             "step_duration_seconds": observation.step_duration_seconds,
             "goal_distance_cm": goal_distance,
+            "crashed": observation.crashed,
             "is_success": observation.terminated and goal_distance <= observation.goal_radius_cm,
         }
         if scenario_seed is not None:

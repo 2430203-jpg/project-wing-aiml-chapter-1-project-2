@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-Runs the local dashboard-controlled L_AeroValley world on Windows.
+Runs the local dashboard-controlled L_Gangtok world on Windows.
 .DESCRIPTION
 Flight reduces lighting, shadows and viewport resolution for integrated GPUs.
 Balanced keeps more lighting detail. Project uses your usual video settings.
@@ -28,7 +28,7 @@ if ($Profile -eq 'Training' -and $InEditor) {
 $executable = if ($InEditor) { 'UnrealEditor.exe' } else { 'UnrealEditor-Cmd.exe' }
 $editor = Join-Path $Engine "Engine/Binaries/Win64/$executable"
 if (!(Test-Path -LiteralPath $editor)) { throw "Could not find $editor. Supply -Engine with your UE 5.8 installation." }
-$options = @($project, '/Game/AeroSentinel/World/Levels/L_AeroValley', '-NoLiveCoding')
+$options = @($project, '/Game/AeroSentinel/World/Levels/L_Gangtok', '-NoLiveCoding')
 if (!$InEditor) { $options += '-game','-windowed','-ResX=1280','-ResY=720' }
 $commands = @()
 if ($Profile -eq 'Flight') {

@@ -26,12 +26,12 @@ of soil that remains wet.
 
 ## Fly a saved scenario
 
-1. Start L_AeroValley with its file bridge enabled as described in the
+1. Start L_Gangtok with its file bridge enabled as described in the
    [experiment guide](../docs/experiments.md).
-2. In Scenario Studio, load the L_AeroValley starter and save it. To relocate a
+2. In Scenario Studio, load the L_Gangtok starter and save it. To relocate a
    different draft, select **Center scenario on Unreal dock**, inspect its hazard
    locations and bounds, then save it.
-3. Choose **Configure mission**, select **Unreal Engine · L_AeroValley**, and
+3. Choose **Configure mission**, select **Unreal Engine · L_Gangtok**, and
    check the dock coordinates and bridge status. Preview the route, then choose
    **Start Unreal mission**.
 4. In **Mission control and telemetry**, follow the start command to its
