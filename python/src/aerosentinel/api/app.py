@@ -19,8 +19,8 @@ from aerosentinel_schemas import (
     HazardType,
     Observation,
     RiskScore,
-    Severity,
     SensorType,
+    Severity,
     utcnow,
 )
 from aerosentinel_schemas.experiments import MissionPlan

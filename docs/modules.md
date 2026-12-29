@@ -23,8 +23,8 @@ readiness, calibrated disaster prediction, or validation against real-world data
 | D3 | Trend & anomaly | `python/src/aerosentinel/intelligence/trend.py` | Statistical anomaly methods and per-zone analysis over stored observations | Evaluate thresholds against labeled historical data |
 | D4 | Risk predictor | `python/src/aerosentinel/intelligence/risk.py`, `risk_lstm.py`, `train_risk.py`, `scripts/train_synthetic_risk.py` | Baseline flood score, Unreal temporal training pipeline, and a synthetic-only held-out-seed LSTM workflow | Validate temporal predictions on representative multi-hazard and field data |
 | D5 | Alert engine | `python/src/aerosentinel/intelligence/alerts.py` | Alert generation, deduplication/escalation, API acknowledgement; `notifications.py` adds stale-alert resolution and JSONL/webhook/callback channels notified on creation, escalation, and resolution only | Per-channel severity routing; acknowledgement-aware escalation |
-| E1 | Dashboard | `dashboard/` | React map, risk, alert acknowledgement, observation history, anomaly panel, live refresh, and proxied WebSocket alert delivery | Add live drone position and richer time-series views |
-| E2 | Integration/QA | `integration/`, CI, compose, `scripts/` | Backend tests, local demo/bridge, and Python + dashboard CI checks | Validate Unreal build/run, PostgreSQL deployment, and MinIO image flow |
+| E1 | Dashboard | `dashboard/` | React map, risk, alert acknowledgement, observation history, zone sensor time-series chart, live drone marker/fleet status, D3 image anomaly tab, API-key & protected media support, and proxied WebSocket alert delivery | Connect live operator multi-drone fleet controls when C3 multi-drone ships |
+| E2 | Integration/QA | `integration/`, CI, compose, `scripts/` | Backend tests, live API/WS/auth/DLQ/notification e2e tests, local demo/bridge, Docker Compose full stack (`db`, `objects`, `api`, `dashboard`), and Python + dashboard build/test CI checks | Validate Unreal build/run, PostgreSQL deployment, and MinIO image flow in live containers |
 
 ## Known MVP boundaries
 

@@ -19,10 +19,20 @@ services:
   api:
     build: .
     env_file: .env.example
+    environment:
+      AEROSENTINEL_API_KEY: ${AEROSENTINEL_API_KEY:-}
     depends_on:
       db:
         condition: service_healthy
       objects:
         condition: service_started
     ports: ["8000:8000"]
+  dashboard:
+    build:
+      context: ./dashboard
+      args:
+        VITE_API_KEY: ${AEROSENTINEL_API_KEY:-}
+    depends_on:
+      - api
+    ports: ["5173:80"]
 volumes: { pgdata: {}, objdata: {} }
